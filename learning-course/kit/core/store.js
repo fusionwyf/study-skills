@@ -522,6 +522,7 @@
     registerView: registerView,
     registerModel: registerModel,
     registerRenderer: registerRenderer,
+    init: init,
     registries: {views: viewRegistry, models: modelRegistry, renderers: rendererRegistry}
   };
 
@@ -529,7 +530,7 @@
   root.LearnKit = api;
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;
-  if (root.document) {
+  if (root.document && !Array.isArray(kit.__ACTIVE_MODULES__)) {
     if (root.document.readyState === "loading") root.document.addEventListener("DOMContentLoaded", init);
     else init();
   }

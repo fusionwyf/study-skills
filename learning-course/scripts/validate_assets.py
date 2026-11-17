@@ -167,14 +167,14 @@ def validate_wiring(lesson, body, errors):
     parsed = Scripts()
     parsed.feed(body)
     scripts = [
-        (lesson.parent / a["src"].split("#")[0]).resolve() for a in parsed.scripts
+        (lesson.parent / a["src"].split("#")[0].split("?")[0]).resolve() for a in parsed.scripts
     ]
 
     kit_script = (root / "assets/kit/kit.js").resolve()
     if kit_script in scripts:
         kit_css = (root / "assets/kit/kit.css").resolve()
         linked = [
-            (lesson.parent / a["href"].split("#")[0]).resolve()
+            (lesson.parent / a["href"].split("#")[0].split("?")[0]).resolve()
             for a in parsed.links
             if a.get("rel") == "stylesheet" and a.get("href")
         ]

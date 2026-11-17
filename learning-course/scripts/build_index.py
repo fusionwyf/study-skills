@@ -230,9 +230,13 @@ def render_html(
     course_code = str(meta.get("course_id") or "course").upper()
     if is_kit:
         theme_link = '<link rel="stylesheet" href="assets/course/theme.css">' if not include_theme else '<link rel="stylesheet" href="assets/theme.css">'
+        kit_css_q = str(stats.get("kit_css_v") or "")
+        kit_js_q = str(stats.get("kit_js_v") or "")
+        css_href = f"assets/kit/kit.css?v={kit_css_q}" if kit_css_q else "assets/kit/kit.css"
+        js_src = f"assets/kit/kit.js?v={kit_js_q}" if kit_js_q else "assets/kit/kit.js"
         return f'''<!doctype html>
 <html lang="zh-CN" data-theme="{html.escape(theme)}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(str(meta["title"]))}</title><link rel="icon" href="data:,"><link rel="stylesheet" href="assets/kit/kit.css">{theme_link}<script defer src="assets/kit/kit.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{html.escape(str(meta["title"]))}</title><link rel="icon" href="data:,"><link rel="stylesheet" href="{css_href}">{theme_link}<script defer src="{js_src}"></script></head>
 <body class="kit-page kit-page--index">
 <div class="kit-main" data-course-id="{html.escape(str(meta["course_id"]))}">
 <header class="course-hero">
@@ -380,10 +384,22 @@ def main() -> int:
         1 for item in review_queue
         if isinstance(item, dict) and str(item.get("due_at") or "")[:10] and str(item.get("due_at"))[:10] <= today
     )
+    kit_css_v = ""
+    kit_js_v = ""
+    lock_path = root / "assets/kit/kit.lock.json"
+    if lock_path.is_file():
+        try:
+            lock_files = (json.loads(lock_path.read_text(encoding="utf-8")) or {}).get("files", {})
+            kit_css_v = str(lock_files.get("kit.css") or "").removeprefix("sha256-")[:8]
+            kit_js_v = str(lock_files.get("kit.js") or "").removeprefix("sha256-")[:8]
+        except Exception:
+            pass
     stats = {
         "objectives_total": len(objectives),
         "objectives_achieved": achieved,
         "due_reviews": due,
+        "kit_css_v": kit_css_v,
+        "kit_js_v": kit_js_v,
     }
     outputs = {
         root / "INDEX.md": render_markdown(meta, lessons),

@@ -408,6 +408,16 @@ def normalize_html_content(html_text):
                 '<aside class="kit-rail">',
                 f'<aside class="kit-rail">\n  {toc_html}'
             )
+        elif 'kit-page' in normalized and 'kit-page--index' not in normalized and '</body>' in normalized:
+            rail_block = f'  <aside class="kit-rail">\n    {toc_html}\n  </aside>\n'
+            search_from = max(normalized.rfind('</main>'), normalized.rfind('<body'))
+            tail_slice = normalized[search_from:]
+            m_tail = re.search(r'(\n?[ \t]*<script\b[^>]*>.*?</body>)', tail_slice, flags=re.DOTALL)
+            if m_tail:
+                insert_at = search_from + m_tail.start()
+                normalized = normalized[:insert_at] + "\n" + rail_block.rstrip("\n") + normalized[insert_at:]
+            else:
+                normalized = normalized.replace('</body>', rail_block + '</body>', 1)
 
     return normalized, headings
 
@@ -742,11 +752,14 @@ def bundle_kit(active_modules, output_dir, course_config=None, vendor_mode="cdn"
         "mermaid": "mermaid",
         "plot": "observable-plot",
     }
-    if vendor_mode == "local" and active_vendors:
+    local_vendor_ids = set(((course_config or {}).get("vendor") or {}).get("local") or [])
+    if (vendor_mode == "local" or local_vendor_ids) and active_vendors:
         for vid in active_vendors:
+            if vendor_mode != "local" and vid not in local_vendor_ids:
+                continue
             pkg_name = pkg_map.get(vid, vid)
             src_pkg = KIT_ROOT / "vendor" / pkg_name
-            if vid in ("plotly", "jsxgraph", "plot"):
+            if vid in ("plotly", "jsxgraph", "plot", "katex"):
                 if not src_pkg.exists() or not any(src_pkg.iterdir()):
                     raise ValueError(
                         f"Offline vendor package '{pkg_name}' for '{vid}' missing in kit/vendor/."
@@ -822,10 +835,12 @@ def bundle_kit(active_modules, output_dir, course_config=None, vendor_mode="cdn"
     kit_js_path.write_text(kit_js_content, encoding="utf-8", newline="\n")
 
     vendor_hashes = {}
-    if vendor_mode == "local" and active_vendors:
+    if (vendor_mode == "local" or local_vendor_ids) and active_vendors:
         vendor_output_dir = output_path / "vendor"
         vendor_output_dir.mkdir(parents=True, exist_ok=True)
         for vid in active_vendors:
+            if vendor_mode != "local" and vid not in local_vendor_ids:
+                continue
             pkg_name = pkg_map.get(vid, vid)
             src_pkg = KIT_ROOT / "vendor" / pkg_name
             if src_pkg.exists() and any(src_pkg.iterdir()):
@@ -970,6 +985,34 @@ def sync_course(course_dir):
         }
         lock_file = tmp_kit_dir / "kit.lock.json"
         lock_file.write_text(json.dumps(lock_data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+        # Bust browser disk cache for kit.js / kit.css across lessons on every bundle change.
+        js_ver = files_hashes.get("kit.js", "").removeprefix("sha256-")[:8]
+        css_ver = files_hashes.get("kit.css", "").removeprefix("sha256-")[:8]
+        for hf, orig_bytes in raw_html_bytes.items():
+            cur_html = staged_html.get(hf)
+            if cur_html is None:
+                try:
+                    cur_html = orig_bytes.decode("utf-8")
+                except Exception:
+                    continue
+            updated_html = cur_html
+            if js_ver:
+                updated_html = re.sub(
+                    r'(assets/kit/kit\.js)(?:\?v=[0-9a-fA-F]+)?',
+                    rf'\1?v={js_ver}',
+                    updated_html,
+                )
+            if css_ver:
+                updated_html = re.sub(
+                    r'(assets/kit/kit\.css)(?:\?v=[0-9a-fA-F]+)?',
+                    rf'\1?v={css_ver}',
+                    updated_html,
+                )
+            if updated_html != orig_bytes.decode("utf-8"):
+                staged_html[hf] = updated_html
+            elif hf in staged_html:
+                del staged_html[hf]
 
         # Step 5: Atomic replacement with rollback protecting both courseware and kit
         backup_dir = Path(tmp_dir) / "backup"

@@ -570,8 +570,15 @@
       // kit.js tag keeps the path correct for chaptered lessons, which sit one
       // directory deeper than the flat layout the literal "../" assumed.
       var navUrl = navJsonUrl(isLesson ? "../assets/course/nav.json" : "assets/course/nav.json");
-      fetch(navUrl)
-        .then(function (res) { return res.json(); })
+      var reqUrl = navUrl;
+      if (typeof window !== "undefined" && window.location && /^https?:$/.test(window.location.protocol)) {
+        reqUrl += (navUrl.indexOf("?") === -1 ? "?" : "&") + "_=" + Date.now();
+      }
+      fetch(reqUrl, { cache: "no-store" })
+        .then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.json();
+        })
         .then(function (data) {
           if (data && Array.isArray(data.lessons)) {
             kit.__NAV_DATA__ = data;

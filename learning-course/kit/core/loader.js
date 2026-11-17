@@ -188,11 +188,13 @@
 
     var mode = (kit.config && kit.config.vendor && kit.config.vendor.mode) ||
                (kit.config && kit.config.vendor_mode) || "cdn";
+    var localOverride = (kit.config && kit.config.vendor && Array.isArray(kit.config.vendor.local))
+      ? kit.config.vendor.local : [];
     // Which vendors actually have offline packages is build-time knowledge,
     // injected as kit.__LOCAL_VENDORS__ (scanned from kit/vendor/ by kit.py);
     // this list is only a dev fallback for unbundled kit/ source.
-    var localPackages = kit.__LOCAL_VENDORS__ || ["plotly", "jsxgraph", "plot"];
-    var useLocal = (mode === "local") && (localPackages.indexOf(vendorId) >= 0);
+    var localPackages = kit.__LOCAL_VENDORS__ || ["plotly", "jsxgraph", "plot", "katex"];
+    var useLocal = (mode === "local" || localOverride.indexOf(vendorId) >= 0) && (localPackages.indexOf(vendorId) >= 0);
 
     function getUrl(item) {
       if (!item) return null;
@@ -205,7 +207,7 @@
     var scripts = vendor.js ? (Array.isArray(vendor.js) ? vendor.js : [vendor.js]) : [];
     if (vendor.autoRender) scripts.push(vendor.autoRender);
 
-    var promise = Promise.all(styles.map(function (s) {
+    var stylesPromise = Promise.all(styles.map(function (s) {
       var primaryUrl = getUrl(s);
       if (!primaryUrl) return Promise.resolve();
       return loadStyle(primaryUrl, null, useLocal).catch(function (err) {
@@ -218,25 +220,27 @@
         }
         throw err;
       });
-    })).then(function () {
-      return scripts.reduce(function (seq, sc) {
-        return seq.then(function () {
-          var primaryUrl = getUrl(sc);
-          if (!primaryUrl) return Promise.resolve();
-          return loadScript(primaryUrl, null, useLocal).catch(function (err) {
-            // Dual-fallback: if cdn failed, try local; if local failed, try cdn
-            if (useLocal && sc.cdn) {
-              return loadScript(sc.cdn, null, false);
-            }
-            if (!useLocal && sc.local) {
-              var fallbackLocal = resolveVendorUrl(sc.local, true);
-              return loadScript(fallbackLocal, null, true);
-            }
-            throw err;
-          });
+    }));
+
+    var scriptsPromise = scripts.reduce(function (seq, sc) {
+      return seq.then(function () {
+        var primaryUrl = getUrl(sc);
+        if (!primaryUrl) return Promise.resolve();
+        return loadScript(primaryUrl, null, useLocal).catch(function (err) {
+          // Dual-fallback: if cdn failed, try local; if local failed, try cdn
+          if (useLocal && sc.cdn) {
+            return loadScript(sc.cdn, null, false);
+          }
+          if (!useLocal && sc.local) {
+            var fallbackLocal = resolveVendorUrl(sc.local, true);
+            return loadScript(fallbackLocal, null, true);
+          }
+          throw err;
         });
-      }, Promise.resolve());
-    });
+      });
+    }, Promise.resolve());
+
+    var promise = Promise.all([stylesPromise, scriptsPromise]).then(function () { return undefined; });
 
     loadingPromises[vendorId] = promise;
     return promise;

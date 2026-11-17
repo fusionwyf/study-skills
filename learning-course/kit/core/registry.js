@@ -54,6 +54,7 @@
   // Base core module lifecycle registration
   kit.registerModule("core", {
     init: function () {
+      if (kit.store && typeof kit.store.init === "function") kit.store.init();
       return Promise.resolve();
     }
   });

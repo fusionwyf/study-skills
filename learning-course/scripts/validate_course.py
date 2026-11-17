@@ -975,13 +975,13 @@ def main() -> int:
                 if parsed.scheme in {"http", "https"} and parsed.netloc not in external_hosts:
                     external_hosts.append(parsed.netloc)
                 continue
-            target = (lesson.parent / link.split("#", 1)[0]).resolve()
+            target = (lesson.parent / parsed.path).resolve()
             try:
                 target.relative_to(root)
             except ValueError:
                 errors.append(f"link escapes course directory: {lesson.name} -> {link}")
                 continue
-            if link.split("#", 1)[0] and not target.exists():
+            if parsed.path and not target.exists():
                 errors.append(f"missing local link: {lesson.name} -> {link}")
         for host in external_hosts:
             warnings.append(f"external network dependency: {lesson.name} -> {host}")

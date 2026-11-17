@@ -78,7 +78,29 @@ def serve_course(course_dir, host="127.0.0.1", port=8765, lan=False, token=None)
 
     class CourseHandler(SimpleHTTPRequestHandler):
         def __init__(self, *a, **kw):
+            self._cache_control_sent = False
             super().__init__(*a, directory=str(cpath), **kw)
+
+        def send_header(self, keyword, value):
+            if str(keyword).lower() == "cache-control":
+                self._cache_control_sent = True
+            super().send_header(keyword, value)
+
+        def end_headers(self):
+            # Keep iterative authoring (lessons, nav.json, kit.js) fresh in local preview.
+            if not getattr(self, "_cache_control_sent", False):
+                self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+                self.send_header("Pragma", "no-cache")
+                self.send_header("Expires", "0")
+            self._cache_control_sent = False
+            super().end_headers()
+
+        def send_head(self):
+            # Disable 304 Not Modified on conditional requests so local preview never serves stale cache.
+            for hdr in ("If-Modified-Since", "If-None-Match"):
+                if hdr in self.headers:
+                    del self.headers[hdr]
+            return super().send_head()
 
         def log_message(self, fmt, *args):
             sys.stderr.write(f"[kit serve] {self.address_string()} - {fmt % args}\n")
