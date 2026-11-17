@@ -164,7 +164,8 @@
 
 #### 判定与辅助行为规则：
 - **三重视觉反馈**：颜色 + 符号（✓ / ✗ / 虚线框）+ 文字，满足无障碍对比度。
-- **可观察辅助行为**：页面只客观记录用户在页内的辅助行为（点击提示记录为 `with_hints`；带 `data-guidance="ai_guided"` 的提示记录为 `ai_guided`；点击查看答案记录为 `answer_revealed`；未用页内提示记录为 `none (未在页内使用提示；外部辅助不可观测)`）。**严禁将未用提示自动断言为 `independent`**。独立性属于定稿评估（finalized evaluation），由 Agent 根据完整证据链或学习者自述在定稿记录中确认，严格遵守共享契约 `../shared/references/record-contract.md`。
+- **可观察辅助行为**：页面只客观记录用户在页内的辅助行为（点击提示记录为 `with_hints`；带 `data-guidance="ai_guided"` 的提示记录为 `ai_guided`；**提交前**查看答案记录为 `answer_revealed`；**提交后**才展开对照要点记录为 `self_check_after_commit`，答案已锁定，不构成辅助；未用页内提示记录为 `none (未在页内使用提示；外部辅助不可观测)`）。**严禁将未用提示自动断言为 `independent`**，也**严禁把提交后自查当成提示使用而降级 independence**。独立性属于定稿评估（finalized evaluation），由 Agent 根据完整证据链或学习者自述在定稿记录中确认，严格遵守共享契约 `../shared/references/record-contract.md`。
+- **开放题必须配少量提示**：`data-kind="open"` 的题块要写 `<ol data-hints>`，每题 1–2 条，只给方向（该问什么问题、该看哪个字段），不给答案或关键推理。没有 hint 节点时提示按钮根本不渲染，学习者就没有「合法的受辅助路径」，独立性判定也失去对照。提示按钮在提交前可用；提交后答案锁定、提示按钮禁用，此时展开对照要点属于自查。
 - **揭示保护**：未答对时隐藏答案，达到 `data-max-attempts`（默认 2）后提供“查看答案”按钮。
 
 ### 2. 代码块（Code Block）

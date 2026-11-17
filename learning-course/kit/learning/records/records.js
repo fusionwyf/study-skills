@@ -21,7 +21,9 @@
     return {
       attempts: 0,
       hintUsed: false,
+      committed: false,
       answerViewed: false,
+      viewedBeforeCommit: false,
       observedAssistance: null,
       independence: "",
       rawAnswer: "",
@@ -50,8 +52,9 @@
         switch (action.type) {
           case EVIDENCE.ATTEMPT:
             return withQuestion(state, id, function (s, prefix) {
-              return LearnKit.setPath(s, prefix + ".attempts",
+              s = LearnKit.setPath(s, prefix + ".attempts",
                 Number(LearnKit.getPath(s, prefix + ".attempts") || 0) + 1);
+              return LearnKit.setPath(s, prefix + ".committed", true);
             });
           case EVIDENCE.HINT:
             return withQuestion(state, id, function (s, prefix) {
@@ -59,7 +62,8 @@
             });
           case EVIDENCE.RAW_ANSWER:
             return withQuestion(state, id, function (s, prefix) {
-              return LearnKit.setPath(s, prefix + ".rawAnswer", action.value);
+              s = LearnKit.setPath(s, prefix + ".rawAnswer", action.value);
+              return LearnKit.setPath(s, prefix + ".committed", true);
             });
           case EVIDENCE.VERDICT:
             return withQuestion(state, id, function (s, prefix) {
@@ -73,7 +77,12 @@
             });
           case EVIDENCE.KEY_VIEWED:
             return withQuestion(state, id, function (s, prefix) {
-              return LearnKit.setPath(s, prefix + ".answerViewed", true);
+              s = LearnKit.setPath(s, prefix + ".answerViewed", true);
+              // 顺序只降级不升级：一旦在提交前看过答案，后续提交不能把它洗成自查。
+              if (!LearnKit.getPath(s, prefix + ".committed")) {
+                s = LearnKit.setPath(s, prefix + ".viewedBeforeCommit", true);
+              }
+              return s;
             });
           case EVIDENCE.TURN_RAW:
             return withQuestion(state, id, function (s, prefix) {
@@ -161,8 +170,9 @@
       var observed = q.observedAssistance;
       if (!observed) {
         if (q.hintUsed) observed = "with_hints (使用了页面提示)";
-        else if (q.answerViewed) observed = "answer_revealed (查看了解析/对照要点)";
-        else if (q.attempts > 0) observed = "none (未在页内使用提示；外部辅助不可观测)";
+        else if (q.answerViewed && q.viewedBeforeCommit) observed = "answer_revealed (提交前查看答案)";
+        else if (q.answerViewed) observed = "self_check_after_commit (提交后自查对照要点，不构成辅助)";
+        else if (q.attempts > 0 || q.committed) observed = "none (未在页内使用提示；外部辅助不可观测)";
         else observed = "not_attempted (未作答)";
       }
 
@@ -181,7 +191,9 @@
         "- 使用提示: " + (q.hintUsed ? "是" : "否"),
         "- 辅助情况（学习者自述）: " + learnerStatement,
         "- 页面观察到的帮助: " + observed,
-        "- 已查看对照要点: " + (q.answerViewed ? "是（作答后）" : "否"),
+        "- 已查看对照要点: " + (q.answerViewed
+          ? (q.viewedBeforeCommit ? "是（提交前查看，构成辅助）" : "是（提交后自查，不构成辅助）")
+          : "否"),
         "- 即时判定: " + result,
         "- 一次做对: " + firstTryLabel
       );

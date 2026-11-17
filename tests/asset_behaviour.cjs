@@ -252,8 +252,73 @@ const wait = () => new Promise((r) => setTimeout(r, 60));
     /"selected":0/,
   );
   g.window.close();
+  // Open questions: hint button exists before submit; post-commit key reveal is self-check, not assistance.
+  const o = dom(
+    `<main class="lesson" data-course-id="test" data-lesson-id="0001" data-objective="test">
+     <section class="question" data-question-id="o1" data-kind="open">
+       <div data-stem><p>解释为什么 sin_family 不做 htons。</p></div>
+       <ol data-hints><li>先问这个字段给谁看。</li><li>它上不上线？</li></ol>
+       <div data-key><p>主机序，直接赋值。</p></div>
+     </section>
+     <section class="question" data-question-id="o2" data-kind="open">
+       <div data-stem><p>另一道开放题。</p></div>
+       <ol data-hints><li>方向提示。</li></ol>
+       <div data-key><p>要点。</p></div>
+     </section>
+     <button data-submit-feedback>复制并提交学习记录</button></main>`
+  );
+  await wait();
+  const od = o.window.document;
+  const ostore = od.querySelector(".lesson").__evidenceStore;
+  const o1 = od.querySelector('[data-question-id="o1"]');
+  const o2 = od.querySelector('[data-question-id="o2"]');
+  const actionBtn = (n, re) =>
+    Array.from(n.querySelectorAll(".q-actions button")).find((b) => re.test(b.textContent));
+  const hintOf = (n) => actionBtn(n, /提示/);
+  const checkOf = (n) => actionBtn(n, /保存并查看对照要点/);
+  const type = (n, text) => {
+    const ta = n.querySelector("textarea");
+    ta.value = text;
+    ta.dispatchEvent(new o.window.Event("input", { bubbles: true }));
+    return ta;
+  };
+
+  assert.ok(hintOf(o1), "open question must render a hint button before submit");
+  assert.equal(o1.querySelector(".q-key").hidden, true, "key stays hidden before submit");
+
+  const ta1 = type(o1, "因为 family 只给本机内核看，不上线。");
+  checkOf(o1).click();
+  assert.equal(o1.querySelector(".q-key").hidden, false, "submit reveals the key");
+  assert.equal(ta1.readOnly, true, "answer locks on submit");
+  assert.equal(hintOf(o1).disabled, true, "hint button disables after commit");
+  const s1 = ostore.getState().questions.o1;
+  assert.equal(s1.committed, true);
+  assert.equal(s1.answerViewed, true);
+  assert.equal(s1.viewedBeforeCommit, false, "reveal after commit must not count as pre-commit");
+  assert.equal(s1.hintUsed, false);
+  assert.ok(!s1.observedAssistance, "post-commit self-check must not set observedAssistance");
+
+  hintOf(o2).click();
+  assert.equal(ostore.getState().questions.o2.hintUsed, true);
+  assert.equal(ostore.getState().questions.o2.observedAssistance, "with_hints");
+  type(o2, "看了提示后写的。");
+  checkOf(o2).click();
+  assert.equal(ostore.getState().questions.o2.viewedBeforeCommit, false);
+
+  let openCopied = "";
+  Object.defineProperty(o.window.navigator, "clipboard", {
+    value: { writeText: async (t) => { openCopied = t; } },
+  });
+  od.querySelector("[data-submit-feedback]").click();
+  await wait();
+  assert.match(openCopied, /self_check_after_commit/, "unassisted open answer exports self-check label");
+  assert.match(openCopied, /提交后自查，不构成辅助/);
+  assert.match(openCopied, /页面观察到的帮助: with_hints/, "hint click still exports with_hints");
+  assert.doesNotMatch(openCopied, /answer_revealed/, "post-commit reveal must not export answer_revealed");
+  assert.doesNotMatch(openCopied, /是（作答后）/, "ordering must be measured, not hardcoded");
+  o.window.close();
   console.log(
-    "Asset behaviour passed: numeric/fill raw evidence, media export, categorical chart updates, unsubscribe and keyboard graphs",
+    "Asset behaviour passed: numeric/fill raw evidence, media export, categorical chart updates, unsubscribe and keyboard graphs, open-question hint vs self-check independence",
   );
 })().catch((e) => {
   console.error(e);

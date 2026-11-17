@@ -47,6 +47,14 @@ independence: independent    # independent | with_hints | ai_guided
 
 依据可观察过程填写，并在正文区分页面观察、学习者自述和 Agent 判断。`hint_used: false` 只说明没有记录到提示，不自动证明 independent；`hint_used: true` 与 independent 不相容。多轮回答保留逐轮问题、原话、提示及顺序；同一条记录使用支持目标的尝试中最低的独立性。需要为独立复测单独记证据时新建记录。
 
+**查看答案的顺序决定它算不算辅助**，不能只看「查看过」这个事实：
+
+- `self_check_after_commit`（提交后自查）：答案已提交并锁定之后才展开对照要点/解析。关键工作已由学习者独立完成，**不构成辅助，不得据此降级 independence**。答错本身由 `firstTryCorrect` 与即时判定承载，与独立性是两个维度。
+- `answer_revealed`（提交前查看）：尚未提交答案就看到了要点或解析，之后的作答受其影响，按 `with_hints` 或 `ai_guided` 处理。
+- 点击页内提示按钮（`with_hints`）、带 `data-guidance="ai_guided"` 的提示（`ai_guided`）照常降级。
+
+页面导出的「已查看对照要点」一行携带实测顺序，定稿时以该顺序为准；顺序缺失的旧记录按 unknown 处理，不猜测。
+
 mastery 限制以 schema 的 `mastery_independence` 为准：transfer 必须 independent；application 至少 with_hints 或 independent；ai_guided 最多 recognition。独立性达标是必要条件，仍须任务与表现支持相应级别，不能自动升级。
 
 旧记录未填写时表示 unknown，不猜测、不修改定稿历史。它仍可用于阅读和历史状态校验（警告），但不能支撑新的 application/transfer 更新；新增一次可核验尝试来补证。报告对 independent + strong 才确认独立能力，其余证据注明辅助程度或未知。

@@ -1073,13 +1073,13 @@
       }
       ctx.q.raw = rawText;
       ctx.q.attempts = 1;
-      ctx.key.hidden = false;
-      renderMath(ctx.key);
-      if (ctx.controls.input) ctx.controls.input.readOnly = true;
-      ctx.bCheck.disabled = true;
+      // 先 dispatch RAW_ANSWER 再 KEY_VIEWED：store 同步 reduce，顺序决定这次查看是自查还是辅助。
       ctx.dispatch({ type: EVIDENCE.RAW_ANSWER, id: ctx.id, value: rawText });
       ctx.dispatch({ type: EVIDENCE.KEY_VIEWED, id: ctx.id });
-      ctx.setState("saved", "info", "回答已保存，请对照要点自查差距。");
+      ctx.key.hidden = false;
+      renderMath(ctx.key);
+      ctx.lock();
+      ctx.setState("saved", "info", "回答已保存并锁定，请对照要点自查差距。");
     },
     lock: function (ctx) {
       if (ctx.controls.input) ctx.controls.input.readOnly = true;
@@ -1396,7 +1396,6 @@
       renderMath(explain);
       lock();
       dispatch({ type: EVIDENCE.KEY_VIEWED, id: id });
-      setAssistance("answer_revealed");
       setState("incorrect", "incorrect", "已显示答案。回头想想：当时哪一步判断偏了？");
       q.revealed = true;
     });
