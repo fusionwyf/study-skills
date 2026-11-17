@@ -306,6 +306,137 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .q-input.q-input-math {
+    flex: 1 1 15rem;
+    max-width: 26rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+
+  .q-math-preview {
+    flex: 0 0 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.45rem 0.7rem;
+    border: 1px dashed var(--c-border);
+    border-radius: var(--radius-sm);
+    background: var(--c-surface-2);
+    font-size: 0.94rem;
+    min-height: 2.1rem;
+  }
+
+  .q-math-preview[hidden] {
+    display: none;
+  }
+
+  .q-math-preview-label {
+    font-size: 0.8rem;
+    color: var(--c-text-2);
+  }
+
+  .q-math-preview-expr.is-error {
+    color: var(--c-warn);
+    font-size: 0.85rem;
+  }
+
+  .q-keypad-wrap {
+    flex: 0 0 100%;
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-sm);
+    background: var(--c-surface-2);
+    padding: 0.45rem 0.6rem;
+  }
+
+  .q-keypad-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .q-keypad-tip {
+    font-size: 0.78rem;
+    color: var(--c-text-2);
+  }
+
+  .q-keypad-toggle {
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-sm);
+    background: var(--c-surface);
+    color: var(--c-text-2);
+    padding: 0.15rem 0.5rem;
+    font-size: 0.76rem;
+    cursor: pointer;
+  }
+
+  .q-keypad-toggle:hover {
+    border-color: var(--c-accent);
+    color: var(--c-accent-strong);
+  }
+
+  .q-keypad {
+    display: grid;
+    gap: 0.35rem;
+    margin-top: 0.45rem;
+  }
+
+  .q-keypad[hidden] {
+    display: none;
+  }
+
+  .q-keypad-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .q-keypad-tag {
+    font-size: 0.75rem;
+    color: var(--c-text-2);
+    margin-right: 0.2rem;
+    font-weight: 600;
+  }
+
+  .q-keypad-btn {
+    min-width: 2.05rem;
+    min-height: 1.85rem;
+    padding: 0.18rem 0.48rem;
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-sm);
+    background: var(--c-surface);
+    color: var(--c-text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .q-keypad-btn:hover:not(:disabled) {
+    border-color: var(--c-accent);
+    color: var(--c-accent-strong);
+  }
+
+  .q-keypad-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .q-keypad-btn.is-var {
+    border-color: var(--c-accent);
+    background: var(--c-accent-bg);
+    color: var(--c-accent-strong);
+    font-weight: 700;
+  }
+
+  .q-keypad-btn.is-util {
+    color: var(--c-text-2);
+    font-family: inherit;
+    font-size: 0.8rem;
+  }
+
   .q-textarea {
     min-height: 6.5rem;
     resize: vertical;

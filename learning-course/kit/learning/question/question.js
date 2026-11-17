@@ -253,6 +253,637 @@
     }
   });
 
+  /* ---- Safe Math Expression Parser, Symbolic Equivalence & Keypad ---- */
+
+  var MATH_FUNCS = {
+    arcsin: Math.asin,
+    arccos: Math.acos,
+    arctan: Math.atan,
+    sqrt: Math.sqrt,
+    asin: Math.asin,
+    acos: Math.acos,
+    atan: Math.atan,
+    sinh: Math.sinh,
+    cosh: Math.cosh,
+    tanh: Math.tanh,
+    sin: Math.sin,
+    cos: Math.cos,
+    tan: Math.tan,
+    sec: function (x) { return 1 / Math.cos(x); },
+    csc: function (x) { return 1 / Math.sin(x); },
+    cot: function (x) { return 1 / Math.tan(x); },
+    exp: Math.exp,
+    abs: Math.abs,
+    log: Math.log10,
+    lg: Math.log10,
+    ln: Math.log
+  };
+
+  var MATH_FUNC_NAMES = Object.keys(MATH_FUNCS).sort(function (a, b) {
+    return b.length - a.length;
+  });
+
+  var GREEK_TEX = {
+    alpha: "\\alpha", beta: "\\beta", gamma: "\\gamma", delta: "\\delta",
+    epsilon: "\\epsilon", theta: "\\theta", lambda: "\\lambda", mu: "\\mu",
+    rho: "\\rho", sigma: "\\sigma", phi: "\\phi", omega: "\\omega",
+    Alpha: "A", Beta: "B", Gamma: "\\Gamma", Delta: "\\Delta",
+    Theta: "\\Theta", Lambda: "\\Lambda", Sigma: "\\Sigma", Phi: "\\Phi", Omega: "\\Omega"
+  };
+
+  function readTexGroup(s, idx) {
+    while (idx < s.length && /\s/.test(s[idx])) idx++;
+    if (idx >= s.length) return null;
+    if (s[idx] === "{") {
+      var depth = 0;
+      var i = idx;
+      while (i < s.length) {
+        if (s[i] === "{") depth++;
+        else if (s[i] === "}") {
+          depth--;
+          if (depth === 0) return { content: s.slice(idx + 1, i), next: i + 1 };
+        }
+        i++;
+      }
+      return null;
+    }
+    var m = s.slice(idx).match(/^(\\[a-zA-Z]+|[A-Za-z0-9])/);
+    if (m) return { content: m[1], next: idx + m[1].length };
+    return null;
+  }
+
+  function expandTexMacros(src) {
+    var s = String(src || "");
+    var guard = 0;
+    while (guard++ < 32) {
+      var changed = false;
+      var fracIdx = s.search(/\\(?:d|t)?frac(?![a-zA-Z])/);
+      if (fracIdx !== -1) {
+        var mFrac = s.slice(fracIdx).match(/^\\(?:d|t)?frac/);
+        var g1 = readTexGroup(s, fracIdx + mFrac[0].length);
+        var g2 = g1 ? readTexGroup(s, g1.next) : null;
+        if (g1 && g2) {
+          s = s.slice(0, fracIdx) + "((" + g1.content + ")/(" + g2.content + "))" + s.slice(g2.next);
+          changed = true;
+          continue;
+        }
+      }
+      var sqrtIdx = s.search(/\\sqrt(?![a-zA-Z])/);
+      if (sqrtIdx !== -1) {
+        var pos = sqrtIdx + 5;
+        while (pos < s.length && /\s/.test(s[pos])) pos++;
+        var rootPow = null;
+        if (s[pos] === "[") {
+          var endBr = s.indexOf("]", pos + 1);
+          if (endBr !== -1) {
+            rootPow = s.slice(pos + 1, endBr);
+            pos = endBr + 1;
+          }
+        }
+        var g = readTexGroup(s, pos);
+        if (g) {
+          var rep = rootPow ? "((" + g.content + ")^(1/(" + rootPow + ")))" : "sqrt(" + g.content + ")";
+          s = s.slice(0, sqrtIdx) + rep + s.slice(g.next);
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+    return s;
+  }
+
+  function normalizeMathInput(raw) {
+    var s = String(raw || "");
+    var supMap = { "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9" };
+    s = s.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, function (m) {
+      var digits = m.split("").map(function (c) { return supMap[c]; }).join("");
+      return digits.length === 1 ? "^" + digits : "^(" + digits + ")";
+    });
+    s = s.replace(/½/g, "(1/2)").replace(/⅓/g, "(1/3)").replace(/⅔/g, "(2/3)")
+         .replace(/¼/g, "(1/4)").replace(/¾/g, "(3/4)");
+    s = s.normalize("NFKC");
+    s = s.replace(/[×·⋅∗]/g, "*").replace(/÷/g, "/").replace(/[−–—]/g, "-")
+         .replace(/√/g, "sqrt").replace(/π/g, " pi ");
+    s = expandTexMacros(s);
+    s = s.replace(/\\left\s*\(/g, "(").replace(/\\right\s*\)/g, ")")
+         .replace(/\\left\s*\[/g, "(").replace(/\\right\s*\]/g, ")")
+         .replace(/\\(?:cdot|times)/g, "*").replace(/\\div/g, "/")
+         .replace(/\\pi(?![a-zA-Z])/g, " pi ")
+         .replace(/\\(?:displaystyle|quad|qquad|,|;|:|!|\s)/g, " ")
+         .replace(/\\(arcsin|arccos|arctan|asin|acos|atan|sinh|cosh|tanh|sin|cos|tan|sec|csc|cot|exp|abs|ln|log|lg)(?![a-zA-Z])/g, " $1 ")
+         .replace(/_\{\s*([A-Za-z0-9]+)\s*\}/g, "$1")
+         .replace(/_([A-Za-z0-9]+)/g, "$1")
+         .replace(/[{}]/g, function (c) { return c === "{" ? "(" : ")"; })
+         .replace(/\[/g, "(").replace(/\]/g, ")");
+    return s.trim();
+  }
+
+  function tokenizeMath(raw, allowedVars) {
+    var s = normalizeMathInput(raw);
+    if (!s) return { error: "empty", tokens: [] };
+    var varList = (allowedVars || []).slice().sort(function (a, b) { return b.length - a.length; });
+    var allowEAsVar = varList.indexOf("e") !== -1;
+    var rawTokens = [];
+    var i = 0;
+
+    while (i < s.length) {
+      var ch = s[i];
+      if (/\s/.test(ch)) { i++; continue; }
+      if ("+-*/^()".indexOf(ch) !== -1) {
+        rawTokens.push({ type: ch === "(" || ch === ")" ? ch : "op", value: ch });
+        i++;
+        continue;
+      }
+      var numMatch = s.slice(i).match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/);
+      if (numMatch) {
+        rawTokens.push({ type: "num", value: Number(numMatch[0]), raw: numMatch[0] });
+        i += numMatch[0].length;
+        continue;
+      }
+      if (/[A-Za-z_α-ωΑ-Ω]/.test(ch)) {
+        var idMatch = s.slice(i).match(/^[A-Za-z_α-ωΑ-Ω][A-Za-z0-9_α-ωΑ-Ω]*/);
+        var word = idMatch[0];
+        i += word.length;
+        var pos = 0;
+        while (pos < word.length) {
+          var rest = word.slice(pos);
+          var matchedVar = null;
+          for (var vi = 0; vi < varList.length; vi++) {
+            if (rest.indexOf(varList[vi]) === 0) { matchedVar = varList[vi]; break; }
+          }
+          if (matchedVar) {
+            rawTokens.push({ type: "var", value: matchedVar });
+            pos += matchedVar.length;
+            continue;
+          }
+          var matchedFn = null;
+          for (var fi = 0; fi < MATH_FUNC_NAMES.length; fi++) {
+            if (rest.indexOf(MATH_FUNC_NAMES[fi]) === 0) { matchedFn = MATH_FUNC_NAMES[fi]; break; }
+          }
+          if (matchedFn) {
+            rawTokens.push({ type: "fn", value: matchedFn });
+            pos += matchedFn.length;
+            continue;
+          }
+          if (rest.indexOf("pi") === 0) {
+            rawTokens.push({ type: "const", value: "pi" });
+            pos += 2;
+            continue;
+          }
+          if (rest[0] === "e" && !allowEAsVar) {
+            rawTokens.push({ type: "const", value: "e" });
+            pos += 1;
+            continue;
+          }
+          var digitPart = rest.match(/^\d+(?:\.\d*)?/);
+          if (digitPart) {
+            rawTokens.push({ type: "num", value: Number(digitPart[0]), raw: digitPart[0] });
+            pos += digitPart[0].length;
+            continue;
+          }
+          var subVar = rest.match(/^[A-Za-zα-ωΑ-Ω]\d*/);
+          var sym = subVar ? subVar[0] : rest[0];
+          rawTokens.push({ type: "var", value: sym });
+          pos += sym.length;
+        }
+        continue;
+      }
+      return { error: "unexpected_char", ch: ch };
+    }
+
+    var tokens = [];
+    for (var ti = 0; ti < rawTokens.length; ti++) {
+      var tok = rawTokens[ti];
+      if (tokens.length) {
+        var prev = tokens[tokens.length - 1];
+        var prevEnds = prev.type === "num" || prev.type === "const" || prev.type === "var" || prev.type === ")";
+        var curStarts = tok.type === "num" || tok.type === "const" || tok.type === "var" || tok.type === "fn" || tok.type === "(";
+        if (prevEnds && curStarts) {
+          tokens.push({ type: "op", value: "*", implicit: true });
+        }
+      }
+      tokens.push(tok);
+    }
+    return { tokens: tokens };
+  }
+
+  function parseMathExpr(raw, allowedVars) {
+    var lex = tokenizeMath(raw, allowedVars);
+    if (lex.error) return { error: lex.error, ch: lex.ch };
+    var tokens = lex.tokens;
+    var pos = 0;
+
+    function peek() { return tokens[pos] || null; }
+    function consume() { return tokens[pos++]; }
+
+    function parseExpr() {
+      var node = parseTerm();
+      while (peek() && peek().type === "op" && (peek().value === "+" || peek().value === "-")) {
+        var op = consume().value;
+        node = { kind: "bin", op: op, left: node, right: parseTerm() };
+      }
+      return node;
+    }
+
+    function parseTerm() {
+      var node = parseUnary();
+      while (peek() && peek().type === "op" && (peek().value === "*" || peek().value === "/")) {
+        var op = consume().value;
+        node = { kind: "bin", op: op, left: node, right: parseUnary() };
+      }
+      return node;
+    }
+
+    function parseUnary() {
+      if (peek() && peek().type === "op" && (peek().value === "+" || peek().value === "-")) {
+        var op = consume().value;
+        var inner = parseUnary();
+        return op === "+" ? inner : { kind: "neg", arg: inner };
+      }
+      return parsePower();
+    }
+
+    function parsePower() {
+      var base = parsePrimary();
+      if (peek() && peek().type === "op" && peek().value === "^") {
+        consume();
+        return { kind: "bin", op: "^", left: base, right: parseUnary() };
+      }
+      return base;
+    }
+
+    function parsePrimary() {
+      var t = peek();
+      if (!t) throw new Error("unexpected_eof");
+      if (t.type === "num") { consume(); return { kind: "num", value: t.value, raw: t.raw }; }
+      if (t.type === "const") { consume(); return { kind: "const", value: t.value }; }
+      if (t.type === "var") { consume(); return { kind: "var", value: t.value }; }
+      if (t.type === "(") {
+        consume();
+        var inner = parseExpr();
+        if (!peek() || peek().type !== ")") throw new Error("unmatched_paren");
+        consume();
+        return inner;
+      }
+      if (t.type === "fn") {
+        consume();
+        var fnExp = null;
+        if (peek() && peek().type === "op" && peek().value === "^") {
+          consume();
+          fnExp = parseUnary();
+        }
+        var arg;
+        if (peek() && peek().type === "(") {
+          consume();
+          arg = parseExpr();
+          if (!peek() || peek().type !== ")") throw new Error("unmatched_paren");
+          consume();
+        } else {
+          arg = parsePower();
+        }
+        var callNode = { kind: "call", fn: t.value, arg: arg };
+        return fnExp ? { kind: "bin", op: "^", left: callNode, right: fnExp } : callNode;
+      }
+      throw new Error("unexpected_token");
+    }
+
+    try {
+      var ast = parseExpr();
+      if (pos !== tokens.length) return { error: "trailing_tokens" };
+      return { ast: ast };
+    } catch (e) {
+      return { error: e.message || "syntax" };
+    }
+  }
+
+  function collectMathVars(node, out) {
+    out = out || {};
+    if (!node) return out;
+    if (node.kind === "var") out[node.value] = true;
+    else if (node.kind === "neg" || node.kind === "call") collectMathVars(node.arg, out);
+    else if (node.kind === "bin") {
+      collectMathVars(node.left, out);
+      collectMathVars(node.right, out);
+    }
+    return out;
+  }
+
+  function evalMathAst(node, env) {
+    if (!node) return NaN;
+    if (node.kind === "num") return node.value;
+    if (node.kind === "const") return node.value === "pi" ? Math.PI : Math.E;
+    if (node.kind === "var") return env && Object.prototype.hasOwnProperty.call(env, node.value) ? env[node.value] : NaN;
+    if (node.kind === "neg") return -evalMathAst(node.arg, env);
+    if (node.kind === "call") {
+      var fn = MATH_FUNCS[node.fn];
+      return fn ? fn(evalMathAst(node.arg, env)) : NaN;
+    }
+    if (node.kind === "bin") {
+      var a = evalMathAst(node.left, env);
+      var b = evalMathAst(node.right, env);
+      if (node.op === "+") return a + b;
+      if (node.op === "-") return a - b;
+      if (node.op === "*") return a * b;
+      if (node.op === "/") return b === 0 ? NaN : a / b;
+      if (node.op === "^") return Math.pow(a, b);
+    }
+    return NaN;
+  }
+
+  function varToTex(name) {
+    if (GREEK_TEX[name]) return GREEK_TEX[name];
+    var m = name.match(/^([A-Za-zα-ωΑ-Ω])(\d+)$/);
+    if (m) return (GREEK_TEX[m[1]] || m[1]) + "_{" + m[2] + "}";
+    return name;
+  }
+
+  function astToTex(node, parentPrec) {
+    parentPrec = parentPrec || 0;
+    if (!node) return "";
+    if (node.kind === "num") return node.raw || String(node.value);
+    if (node.kind === "const") return node.value === "pi" ? "\\pi" : "e";
+    if (node.kind === "var") return varToTex(node.value);
+    if (node.kind === "neg") {
+      var inner = astToTex(node.arg, 3);
+      var outNeg = "-" + inner;
+      return parentPrec > 3 ? "(" + outNeg + ")" : outNeg;
+    }
+    if (node.kind === "call") {
+      var argTex = astToTex(node.arg, 0);
+      if (node.fn === "sqrt") return "\\sqrt{" + argTex + "}";
+      if (node.fn === "abs") return "\\left|" + argTex + "\\right|";
+      var fnName = { asin: "arcsin", acos: "arccos", atan: "arctan", lg: "log" }[node.fn] || node.fn;
+      return "\\" + fnName + "\\left(" + argTex + "\\right)";
+    }
+    if (node.kind === "bin") {
+      var prec = node.op === "+" || node.op === "-" ? 1 : (node.op === "*" || node.op === "/" ? 2 : 4);
+      var out = "";
+      if (node.op === "/") {
+        out = "\\frac{" + astToTex(node.left, 0) + "}{" + astToTex(node.right, 0) + "}";
+        return out;
+      } else if (node.op === "^") {
+        var needBaseParen = node.left.kind === "bin" || node.left.kind === "neg" || node.left.kind === "call";
+        var baseTex = needBaseParen ? "\\left(" + astToTex(node.left, 0) + "\\right)" : astToTex(node.left, 4);
+        out = "{" + baseTex + "}^{" + astToTex(node.right, 0) + "}";
+      } else if (node.op === "*") {
+        var lTex = astToTex(node.left, 2);
+        var rTex = astToTex(node.right, 2);
+        var needDot = node.right.kind === "num" || (node.right.kind === "bin" && node.right.op === "^" && node.right.left.kind === "num") || node.right.kind === "neg";
+        out = lTex + (needDot ? " \\cdot " : " ") + rTex;
+      } else {
+        out = astToTex(node.left, 1) + (node.op === "+" ? " + " : " - ") + astToTex(node.right, node.op === "-" ? 2 : 1);
+      }
+      return prec < parentPrec ? "(" + out + ")" : out;
+    }
+    return "";
+  }
+
+  function parseListAttr(val) {
+    return String(val || "").split(/[,;\s]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+
+  function collectAcceptedVars(acc) {
+    var vars = {};
+    (acc || []).forEach(function (expr) {
+      var parsed = parseMathExpr(expr, []);
+      if (parsed && parsed.ast) collectMathVars(parsed.ast, vars);
+    });
+    return Object.keys(vars);
+  }
+
+  var PROBE_POOLS = [
+    [1.37, 2.19, 3.41, 1.73, 2.83, 4.13, 1.61, 3.07],
+    [0.43, 0.71, 0.89, 0.31, 0.59, 0.67, 0.53, 0.83],
+    [2.63, 1.29, 3.89, 2.11, 1.47, 3.17, 2.39, 1.81],
+    [0.27, 0.49, 0.77, 0.61, 0.35, 0.91, 0.41, 0.69],
+    [-1.41, 2.33, -2.71, 1.87, 3.53, -1.67, 2.93, 1.19]
+  ];
+
+  function symbolicEquivalent(userAst, acceptedList, allowedVars) {
+    var parsedTargets = (acceptedList || []).map(function (s) {
+      return parseMathExpr(s, allowedVars);
+    }).filter(function (p) { return p && p.ast; });
+
+    for (var ti = 0; ti < parsedTargets.length; ti++) {
+      var targetAst = parsedTargets[ti].ast;
+      var matchedPoints = 0;
+      var failed = false;
+
+      for (var trial = 0; trial < 28 && matchedPoints < 6; trial++) {
+        var env = {};
+        var pool = PROBE_POOLS[trial % PROBE_POOLS.length];
+        for (var vi = 0; vi < allowedVars.length; vi++) {
+          var vName = allowedVars[vi];
+          var idx = (vi * 3 + Math.floor(trial / PROBE_POOLS.length) + trial) % pool.length;
+          var val = pool[idx] + vi * 0.037 + trial * 0.011;
+          env[vName] = val;
+        }
+        var expVal = evalMathAst(targetAst, env);
+        if (!Number.isFinite(expVal)) continue;
+        var usrVal = evalMathAst(userAst, env);
+        if (!Number.isFinite(usrVal)) { failed = true; break; }
+        var scale = Math.max(1, Math.abs(expVal));
+        if (Math.abs(usrVal - expVal) > 1e-6 * scale) { failed = true; break; }
+        matchedPoints++;
+      }
+      if (!failed && matchedPoints >= 4) return true;
+    }
+    return false;
+  }
+
+  function validateUnknownVars(ast, allowedVars, isSymbolic) {
+    var used = Object.keys(collectMathVars(ast));
+    if (!used.length) return null;
+    if (!isSymbolic) {
+      return "请填写数值或常数表达式（不能包含未知变量 " + used.join(", ") + "；可用 pi、sqrt()、ln() 等）。";
+    }
+    var lowerMap = {};
+    allowedVars.forEach(function (v) { lowerMap[v.toLowerCase()] = v; });
+    for (var i = 0; i < used.length; i++) {
+      var u = used[i];
+      if (allowedVars.indexOf(u) === -1) {
+        if (lowerMap[u.toLowerCase()]) {
+          return "请注意变量大小写：本题请使用 " + lowerMap[u.toLowerCase()] + "（不要写成 " + u + "）。";
+        }
+        return "包含未识别符号 " + u + "（本题可用变量：" + (allowedVars.length ? allowedVars.join(", ") : "无") + "）。";
+      }
+    }
+    return null;
+  }
+
+  function insertAtCursor(inp, token, cursorBack) {
+    var start = typeof inp.selectionStart === "number" ? inp.selectionStart : inp.value.length;
+    var end = typeof inp.selectionEnd === "number" ? inp.selectionEnd : inp.value.length;
+    var val = inp.value;
+    var sel = val.slice(start, end);
+    var insertText = token;
+    var caretPos = start + insertText.length - (cursorBack || 0);
+
+    if (sel && token === "()/()") {
+      insertText = "(" + sel + ")/()";
+      caretPos = start + sel.length + 4;
+    } else if (sel && token.slice(-2) === "()") {
+      insertText = token.slice(0, -1) + sel + ")";
+      caretPos = start + insertText.length;
+    } else if (sel && token === "^()") {
+      insertText = "(" + sel + ")^()";
+      caretPos = start + insertText.length - 1;
+    }
+
+    inp.value = val.slice(0, start) + insertText + val.slice(end);
+    try { inp.focus(); inp.setSelectionRange(caretPos, caretPos); } catch (e) {}
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function mountMathControls(ctx, field, inp, allowedVars, isSymbolic) {
+    var ds = ctx.rootEl.dataset;
+    var keypadMode = ds.keypad;
+    if (keypadMode === "false" || keypadMode === "off") return;
+    if (!isSymbolic && ctx.kind === "fill" && !ds.math && !keypadMode && !ds.symbols) return;
+
+    inp.classList.add("q-input-math");
+    inp.inputMode = "text";
+
+    var preview = el("div", "q-math-preview");
+    preview.hidden = true;
+    var previewLabel = el("span", "q-math-preview-label", "识别为：");
+    var previewExpr = el("span", "q-math-preview-expr");
+    preview.appendChild(previewLabel);
+    preview.appendChild(previewExpr);
+    field.appendChild(preview);
+
+    function renderTexInto(tex) {
+      previewExpr.classList.remove("is-error");
+      if (root.katex && root.katex.render) {
+        try {
+          root.katex.render(tex, previewExpr, { throwOnError: false, displayMode: false });
+          return;
+        } catch (e) {}
+      }
+      previewExpr.textContent = "\\(" + tex + "\\)";
+      ctx.renderMath(previewExpr);
+      if (kit.need) {
+        kit.need("katex").then(function () {
+          if (root.katex && root.katex.render && !previewExpr.classList.contains("is-error")) {
+            try { root.katex.render(tex, previewExpr, { throwOnError: false, displayMode: false }); } catch (e) {}
+          }
+        }).catch(function () {});
+      }
+    }
+
+    function updatePreview() {
+      var raw = inp.value;
+      if (!raw.trim()) {
+        preview.hidden = true;
+        return;
+      }
+      preview.hidden = false;
+      var parsed = parseMathExpr(raw, allowedVars);
+      if (parsed.error) {
+        previewExpr.classList.add("is-error");
+        previewExpr.textContent = "式子待补全或括号不匹配";
+        return;
+      }
+      var varErr = validateUnknownVars(parsed.ast, allowedVars, isSymbolic);
+      if (varErr) {
+        previewExpr.classList.add("is-error");
+        previewExpr.textContent = varErr;
+        return;
+      }
+      renderTexInto(astToTex(parsed.ast, 0));
+    }
+
+    inp.addEventListener("input", updatePreview);
+
+    var wrap = el("div", "q-keypad-wrap");
+    var barHead = el("div", "q-keypad-head");
+    var toggleBtn = el("button", "q-keypad-toggle", "收起符号键盘");
+    toggleBtn.type = "button";
+    var hintTip = el("span", "q-keypad-tip", isSymbolic ? "支持符号式直接验算（如 M*a^2/2 或 \\frac{4R}{3π}）" : "支持分数/符号表达式（如 32/9、sqrt(2)/4、2π/3）");
+    barHead.appendChild(hintTip);
+    barHead.appendChild(toggleBtn);
+    wrap.appendChild(barHead);
+
+    var keypad = el("div", "q-keypad");
+    ctx.controls.keypadButtons = [];
+
+    function makeKeyBtn(label, title, cls, onClick) {
+      var b = el("button", "q-keypad-btn" + (cls ? " " + cls : ""), label);
+      b.type = "button";
+      if (title) b.title = title;
+      b.addEventListener("mousedown", function (e) { e.preventDefault(); });
+      b.addEventListener("click", onClick);
+      ctx.controls.keypadButtons.push(b);
+      return b;
+    }
+
+    var customSyms = parseListAttr(ds.symbols);
+    var varChips = customSyms.length ? customSyms : allowedVars;
+    if (varChips.length) {
+      var varRow = el("div", "q-keypad-row q-keypad-vars");
+      varRow.appendChild(el("span", "q-keypad-tag", "本题符号"));
+      varChips.forEach(function (sym) {
+        var display = { pi: "π", rho: "ρ", theta: "θ", alpha: "α", phi: "φ", delta: "δ" }[sym] || sym;
+        varRow.appendChild(makeKeyBtn(display, "插入 " + sym, "is-var", function () {
+          insertAtCursor(inp, sym, 0);
+        }));
+      });
+      keypad.appendChild(varRow);
+    }
+
+    var opsRow = el("div", "q-keypad-row");
+    var commonKeys = [
+      { label: "a/b", ins: "()/()", back: 4, title: "插入分式 (分子)/(分母)" },
+      { label: "/", ins: "/", back: 0, title: "除号" },
+      { label: "( )", ins: "()", back: 1, title: "括号" },
+      { label: "x²", ins: "^2", back: 0, title: "平方" },
+      { label: "xⁿ", ins: "^()", back: 1, title: "任意次幂" },
+      { label: "√□", ins: "sqrt()", back: 1, title: "平方根" },
+      { label: "π", ins: "π", back: 0, title: "圆周率 π" },
+      { label: "ln", ins: "ln()", back: 1, title: "自然对数 ln()" },
+      { label: "e", ins: "e", back: 0, title: "自然常数 e" },
+      { label: "sin", ins: "sin()", back: 1, title: "正弦 sin()" },
+      { label: "cos", ins: "cos()", back: 1, title: "余弦 cos()" },
+      { label: "tan", ins: "tan()", back: 1, title: "正切 tan()" }
+    ];
+    commonKeys.forEach(function (k) {
+      opsRow.appendChild(makeKeyBtn(k.label, k.title, "", function () {
+        insertAtCursor(inp, k.ins, k.back);
+      }));
+    });
+    opsRow.appendChild(makeKeyBtn("⌫", "退格", "is-util", function () {
+      var start = typeof inp.selectionStart === "number" ? inp.selectionStart : inp.value.length;
+      var end = typeof inp.selectionEnd === "number" ? inp.selectionEnd : inp.value.length;
+      if (start !== end) {
+        inp.value = inp.value.slice(0, start) + inp.value.slice(end);
+        try { inp.focus(); inp.setSelectionRange(start, start); } catch (e) {}
+      } else if (start > 0) {
+        inp.value = inp.value.slice(0, start - 1) + inp.value.slice(end);
+        try { inp.focus(); inp.setSelectionRange(start - 1, start - 1); } catch (e) {}
+      }
+      inp.dispatchEvent(new Event("input", { bubbles: true }));
+    }));
+    opsRow.appendChild(makeKeyBtn("清空", "清空输入", "is-util", function () {
+      inp.value = "";
+      try { inp.focus(); } catch (e) {}
+      inp.dispatchEvent(new Event("input", { bubbles: true }));
+    }));
+
+    keypad.appendChild(opsRow);
+    wrap.appendChild(keypad);
+
+    if (keypadMode === "collapsed") {
+      keypad.hidden = true;
+      toggleBtn.textContent = "展开符号键盘";
+    }
+    toggleBtn.addEventListener("click", function () {
+      keypad.hidden = !keypad.hidden;
+      toggleBtn.textContent = keypad.hidden ? "展开符号键盘" : "收起符号键盘";
+    });
+
+    field.appendChild(wrap);
+  }
+
   /* 3. Numeric Adapter */
   registerKind("numeric", {
     label: "数值",
@@ -263,13 +894,14 @@
       var inp2 = el("input", "q-input");
       inp2.id = ctx.id + "-in";
       inp2.autocomplete = "off";
-      inp2.inputMode = "decimal";
+      inp2.inputMode = "text";
 
       field.appendChild(lab2);
       field.appendChild(inp2);
       if (ctx.rootEl.dataset.unit) field.appendChild(el("span", "q-unit", ctx.rootEl.dataset.unit));
-      field.appendChild(el("p", "q-note", "允许误差 ±" + (ctx.rootEl.dataset.tolerance || 0) +
+      field.appendChild(el("p", "q-note", "可直接输入分数或符号常数（如 32/9、sqrt(2)/4、2π/3），允许误差 ±" + (ctx.rootEl.dataset.tolerance || 0) +
         (ctx.rootEl.dataset.unit ? " " + ctx.rootEl.dataset.unit : "") + "。"));
+      mountMathControls(ctx, field, inp2, [], false);
       ctx.body.appendChild(field);
       ctx.controls.input = inp2;
       inp2.addEventListener("input", function () { ctx.q.raw = inp2.value; });
@@ -287,15 +919,37 @@
       }
       ctx.q.raw = raw;
       var v = Number(raw.trim());
+      if (!Number.isFinite(v)) {
+        var parsed = parseMathExpr(raw, []);
+        if (parsed.error) {
+          ctx.feedback.textContent = "表达式语法待检查（例如括号不匹配或符号未完整），修正后再点检查。";
+          ctx.feedback.dataset.tone = "info";
+          return null;
+        }
+        var varErr = validateUnknownVars(parsed.ast, [], false);
+        if (varErr) {
+          ctx.feedback.textContent = varErr;
+          ctx.feedback.dataset.tone = "info";
+          return null;
+        }
+        v = evalMathAst(parsed.ast, {});
+      }
       var expected = Number(ctx.rootEl.dataset.expected);
       var tol = Number(ctx.rootEl.dataset.tolerance || 0);
-      return Number.isFinite(v) && Number.isFinite(expected) && Number.isFinite(tol) && tol >= 0 && Math.abs(v - expected) <= tol;
+      var res = Number.isFinite(v) && Number.isFinite(expected) && Number.isFinite(tol) && tol >= 0 && Math.abs(v - expected) <= tol;
+      ctx.controls.lastJudge = res;
+      return res;
     },
-    reveal: function (ctx) {
-      if (ctx.controls.input) ctx.controls.input.value = ctx.rootEl.dataset.expected || "";
+    reveal: function (ctx, ok) {
+      if (!ok || ctx.controls.lastJudge === true) return;
+      if (ctx.controls.input) {
+        ctx.controls.input.value = ctx.rootEl.dataset.expectedLabel || ctx.rootEl.dataset.expected || "";
+        ctx.controls.input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
     },
     lock: function (ctx) {
       if (ctx.controls.input) ctx.controls.input.readOnly = true;
+      if (ctx.controls.keypadButtons) ctx.controls.keypadButtons.forEach(function (b) { b.disabled = true; });
     }
   });
 
@@ -313,6 +967,20 @@
       field.appendChild(lab2);
       field.appendChild(inp2);
       if (ctx.rootEl.dataset.unit) field.appendChild(el("span", "q-unit", ctx.rootEl.dataset.unit));
+
+      var mathMode = ctx.rootEl.dataset.math;
+      if (mathMode) {
+        var acc = [];
+        try { acc = JSON.parse(ctx.rootEl.dataset.accepted || "[]"); } catch (e) { acc = []; }
+        var explicitVars = parseListAttr(ctx.rootEl.dataset.vars);
+        var allowedVars = explicitVars.length ? explicitVars : collectAcceptedVars(acc);
+        ctx.controls.allowedVars = allowedVars;
+        ctx.controls.isSymbolic = true;
+        mountMathControls(ctx, field, inp2, allowedVars, true);
+      } else if (ctx.rootEl.dataset.keypad) {
+        mountMathControls(ctx, field, inp2, parseListAttr(ctx.rootEl.dataset.vars), true);
+      }
+
       ctx.body.appendChild(field);
       ctx.controls.input = inp2;
       inp2.addEventListener("input", function () { ctx.q.raw = inp2.value; });
@@ -331,17 +999,42 @@
       ctx.q.raw = raw;
       var acc = [];
       try { acc = JSON.parse(ctx.rootEl.dataset.accepted || "[]"); } catch (e) { acc = []; }
+      if (ctx.rootEl.dataset.math) {
+        var allowedVars = ctx.controls.allowedVars || collectAcceptedVars(acc);
+        var parsed = parseMathExpr(raw, allowedVars);
+        if (parsed.error) {
+          ctx.feedback.textContent = "表达式语法待检查（例如括号不匹配或符号未完整），修正后再点检查。";
+          ctx.feedback.dataset.tone = "info";
+          return null;
+        }
+        var varErr = validateUnknownVars(parsed.ast, allowedVars, true);
+        if (varErr) {
+          ctx.feedback.textContent = varErr;
+          ctx.feedback.dataset.tone = "info";
+          return null;
+        }
+        var okSym = Array.isArray(acc) && symbolicEquivalent(parsed.ast, acc, allowedVars);
+        ctx.controls.lastJudge = okSym;
+        return okSym;
+      }
       var cs = ctx.rootEl.dataset.caseSensitive === "true";
-      return Array.isArray(acc) && acc.some(function (a) { return norm(a, cs) === norm(raw, cs); });
+      var okFill = Array.isArray(acc) && acc.some(function (a) { return norm(a, cs) === norm(raw, cs); });
+      ctx.controls.lastJudge = okFill;
+      return okFill;
     },
-    reveal: function (ctx) {
+    reveal: function (ctx, ok) {
+      if (!ok || ctx.controls.lastJudge === true) return;
       try {
         var acc = JSON.parse(ctx.rootEl.dataset.accepted || "[]");
-        if (ctx.controls.input && acc.length) ctx.controls.input.value = acc[0];
+        if (ctx.controls.input && acc.length) {
+          ctx.controls.input.value = acc[0];
+          ctx.controls.input.dispatchEvent(new Event("input", { bubbles: true }));
+        }
       } catch (e) {}
     },
     lock: function (ctx) {
       if (ctx.controls.input) ctx.controls.input.readOnly = true;
+      if (ctx.controls.keypadButtons) ctx.controls.keypadButtons.forEach(function (b) { b.disabled = true; });
     }
   });
 
@@ -803,7 +1496,16 @@
     adapters: kindAdapters,
     enhance: enhanceModernQuestion,
     updateSummary: updateSummary,
-    init: initQuestions
+    init: initQuestions,
+    _math: {
+      normalize: normalizeMathInput,
+      parse: parseMathExpr,
+      evalAst: evalMathAst,
+      symbolicEquivalent: symbolicEquivalent,
+      astToTex: astToTex,
+      collectVars: collectMathVars,
+      validateVars: validateUnknownVars
+    }
   };
 
   if (kit.registerModule) {
