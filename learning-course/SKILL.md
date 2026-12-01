@@ -147,6 +147,8 @@ python ../shared/scripts/validate_sources.py <course-dir>
 
 最近 3 条定稿记录连续为 `ai_guided` 时提醒近期缺乏独立验证，下一步安排无辅助变式或迁移任务。这是补证信号，不能据此断言能力下降；长期比较应使用难度、允许工具和评分标准可比的独立测试。
 
+**编程/实验课的独立任务物理分离**：含代码实测的课程中，演示 demo、学习者独立实现任务与参考实现必须物理拆分为独立文件/目录（共享组件抽离到公共模块，任务文件只放空桩与独立测试驱动，参考实现放入独立目录并通过单独构建/运行目标校验）——禁止把 `ref_*` 参考函数体与学习者待写任务混在同一源码里靠"自觉不看"隔离，也不要让学习者手动替换调用点。详见 `references/lesson.md` §二。
+
 ## Recovery
 
 读取 `references/state.md`。从 `PLAN.md`、`INDEX.md`、lessons 和 records 生成 `course.recovered.yaml`，标明 confirmed、inferred 和 unknown；用户确认后才替换原 `course.yaml`。不要提供或执行 v2 自动迁移。
