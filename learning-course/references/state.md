@@ -199,6 +199,14 @@ supported_objectives:
 - record 的 independence 同时满足共享契约的掌握级要求才可用于新更新；未知的旧记录只保留历史读取与警告。新的 complete 状态也要为每个目标提供符合独立性要求的证据。
 - 旧记录兼容：缺少新增公共字段（如 `record_id`、`attempted_at`）的已定稿旧记录仍然有效，validator 只产生警告，不做自动迁移。
 
+### 捕获与同步通道
+
+课件末尾的「复制并提交学习记录」按钮由学习者**主动点击**（不做后台自动同步），产出模板收敛在 `scripts/record_builder.py`：
+
+- **serve 运行时**：点击后服务把设备快照写入 `records/inbox/`，实时合成/更新 `records/<NNNN>-feedback.md`（`assessment_status: pending`）与 `course.yaml` 的 `last_feedback`。已定稿的 record 不会被新提交覆盖（原始快照保留在 `records/inbox/`）。
+- **剪贴板兜底**：未启动服务时复制结构化 Markdown，学习者粘贴给 Agent 后运行 `scripts/update_progress.py <course-dir> --lesson <N> --feedback-file <file>`。
+- **离线补传**：无法提交时 payload 暂存浏览器 IndexedDB，下次通过 http(s) 打开任一课件页自动补传；也可手动导出 JSON 放入 `records/inbox/` 后运行 `kit.py ingest <course-dir>` 或 `update_progress.py --from-inbox`。
+
 ## 七、Phase 转换
 
 - 初始化后根据是否需要诊断进入 `diagnostic` 或 `designing`。
