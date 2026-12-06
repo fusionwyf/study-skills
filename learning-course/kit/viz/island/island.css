@@ -70,4 +70,88 @@
     font-size: 0.85rem;
     color: var(--viz-muted, var(--c-text-2));
   }
+
+  /* 内置图形主舞台与单步变化高亮（所有主题通用，服务空间可视化孤岛） */
+  .kit-island__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    margin-bottom: 0.55rem;
+  }
+
+  .kit-island__title {
+    margin: 0;
+    font-weight: 700;
+    color: var(--c-text);
+    font-size: 0.95rem;
+  }
+
+  .kit-island__badge {
+    display: inline-block;
+    padding: 0.08rem 0.45rem;
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-sm);
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--c-text-2);
+  }
+
+  .kit-island__badge--ok {
+    background: var(--c-success-bg);
+    border-color: var(--c-success);
+    color: var(--c-success);
+  }
+
+  .kit-island__badge--warn {
+    background: var(--c-warn-bg);
+    border-color: var(--c-warn);
+    color: var(--c-warn);
+  }
+
+  .kit-island__stage {
+    margin: 0.65rem 0;
+    padding: 0.55rem;
+    background: var(--c-surface-2);
+    border: 1px solid var(--c-border);
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+  }
+
+  .kit-island__stage svg {
+    display: block;
+    width: 100%;
+    max-width: 780px;
+    height: auto;
+    margin: 0 auto;
+    font-family: var(--font-mono, ui-monospace, monospace);
+  }
+
+  .kit-island__delta {
+    margin: 0.55rem 0 0;
+    padding: 0.5rem 0.7rem;
+    border-left: 3px solid var(--c-accent);
+    background: color-mix(in srgb, var(--c-accent) 12%, transparent);
+    font-size: 0.88rem;
+    line-height: 1.55;
+    color: var(--c-text);
+  }
+
+  .kit-island__delta--ok {
+    border-left-color: var(--c-success);
+    background: color-mix(in srgb, var(--c-success) 13%, transparent);
+  }
+
+  .kit-island__delta--warn {
+    border-left-color: var(--c-warn);
+    background: color-mix(in srgb, var(--c-warn) 14%, transparent);
+  }
+
+  .kit-island__foot {
+    margin: 0.4rem 0 0;
+    font-size: 0.84rem;
+    color: var(--c-text-2);
+    line-height: 1.55;
+  }
 }

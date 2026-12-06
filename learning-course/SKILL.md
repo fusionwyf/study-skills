@@ -53,7 +53,7 @@ disable-model-invocation: true
 5. 读 `references/lesson.md` 与 `references/assets.md`（按需加读 `references/render.md`、`references/labs.md`）：
    - 写 HTML 前先在 `PLAN.md` 写一行「教学表达选择」（概念类型、交互/可视化、学生动作、观察量、后备与证据）。
    - 从 `templates/lesson.html` 复制后替换占位的 `data-course-id` 与 `data-objective`（必须已在 `course.yaml` 定义）。
-   - 遵循第三方库优先与原生语义 `data-*` 契约，不手写 SVG 替代 Mermaid/图表库。
+   - 遵循第三方库优先与原生语义 `data-*` 契约：静态流程/图表优先 Mermaid 与 `viz.kinds`，交互仿真孤岛（`kit-island`）须配状态驱动的图形主舞台（`.kit-island__stage`）与单步变化高亮，而非单独换字表格（见 `references/lesson.md` §12–13）。
 6. 同步资产、校验并启动本地服务交付（自创主题或大改版式后用 `kit.py shot` 视觉自检）：
 
    ```text

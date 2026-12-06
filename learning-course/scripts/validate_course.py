@@ -885,6 +885,25 @@ def validate_pedagogy(lesson: Path, body: str, errors: list[str], warnings: list
         if not tocs:
             errors.append(f"{lesson.name}: aside.kit-rail requires static TOC fallback <nav class=\"kit-toc\">")
 
+    # Pedagogical check: interactive islands must provide a visual stage, not a bare text table
+    visual_markers = (
+        "<svg", "<canvas", "kit-island__stage", "svg-lab",
+        "gc-block", "mb-cell", "io-byte", "al-node", "http-seg",
+    )
+    for node in parser.nodes:
+        if node["tag"] == "kit-island" or "data-island" in node["attrs"]:
+            iid = node["attrs"].get("id") or node["attrs"].get("data-island-name") or "unnamed"
+            scripts = [
+                n for n in descendants(node)
+                if n["tag"] == "script" and "data-island-model" in n["attrs"]
+            ]
+            model_src = "\n".join(s.get("text", "") for s in scripts).lower()
+            if ("<table" in model_src or "<tr" in model_src) and not any(m in model_src for m in visual_markers):
+                warnings.append(
+                    f"{lesson.name}: island '{iid}' renders a table without a spatial visual stage "
+                    f"(<svg>/<canvas> or .kit-island__stage); add visual graphics so state changes are clear"
+                )
+
 
 def main() -> int:
     # Shared-validator output may contain non-ASCII record text; keep our own

@@ -321,10 +321,10 @@
 
 ### 12. 交互仿真孤岛（Island Component）
 
-`viz.island`（auto）承载免构建学科仿真（单摆、内存布局、梯度下降动画……），底层直接挂在 LearnKit store 上，自带时间旅行、播放/暂停、步进、速度与重置控制。
+`viz.island`（auto）承载免构建学科仿真（单摆、缓存行乒乓、二维进度图、曲线拆解、链表与堆布局……），底层直接挂在 LearnKit store 上，自带时间旅行、播放/暂停、步进、速度与重置控制。
 
 ```html
-<kit-island id="pendulum">
+<kit-island id="pendulum" data-island-interval="60">
   <h3>单摆仿真</h3>
   <div data-viz-fallback><p>无脚本说明：小角度单摆 T ≈ 2π√(L/g)，L=1m 时约 2.0s。</p></div>
   <div data-island-host hidden></div>
@@ -339,18 +339,28 @@
       actions: { push: { label: "推一下", reduce: function (s) { return Object.assign({}, s, { omega: s.omega + 0.8 }); } } },
       derive: function (s) { return { summary: "t = " + s.t.toFixed(2) + " s" }; },
       view: function (s, api) {
-        return api.html`<p>θ = ${s.theta.toFixed(2)} rad，t = ${s.t.toFixed(2)} s</p>`;
+        var x = 160 + 95 * Math.sin(s.theta), y = 24 + 95 * Math.cos(s.theta);
+        var svg = '<svg viewBox="0 0 320 140" role="img" aria-label="单摆位置">'
+          + '<line x1="160" y1="24" x2="' + x.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="currentColor" stroke-width="2"/>'
+          + '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="10" fill="var(--c-accent)"/></svg>';
+        return api.html`
+          <div class="kit-island__stage">${api.raw(svg)}</div>
+          <p class="kit-island__delta">【当前状态】θ = ${s.theta.toFixed(2)} rad，ω = ${s.omega.toFixed(2)} rad/s。</p>`;
       }
     });
   </script>
 </kit-island>
 ```
 
-- **契约**：`tick`/`reduce` 必须返回**新状态对象**（不可原地修改）；`view` 返回 HTML 字符串，插值默认转义，需要原始 HTML 用 `api.raw()`；自定义动作按钮由 `actions` 自动渲染。
+- **视图可视化标准（必守）**：
+  - **图形主舞台（`.kit-island__stage`）**：每个 `kit-island` 必须以**状态驱动的空间图形**作为主画面——如动态 `<svg viewBox="...">`（坐标/曲线、二维进度图、缓存行/内存槽位、数据结构节点连线、串/并行拆解条）或可视化格子视图，让状态跃迁在空间位置、箭头、颜色与长度上肉眼可见。表格或键值清单只作图形旁的辅助读数，**不得单独用一个换字表格充当实验台**。
+  - **单步变化高亮（`.kit-island__delta`）**：主舞台下方用一句话点明「本步变了什么」，并可叠加 `--ok` / `--warn` 语义边条，避免学习者每步自己找差异。
+  - **可读步进节奏**：离散教学分步实验台须设置舒缓的 `data-island-interval`（建议 `2200–2800` ms，连续物理仿真另取 `30–100` ms），让学习者看得清每一步发生了什么而非一闪而过。
+- **技术契约**：`tick`/`reduce` 必须返回**新状态对象**（不可原地修改）；`view` 返回 HTML 字符串，插值默认转义，原始 SVG/HTML 用 `api.raw()`；自定义动作按钮由 `actions` 自动渲染。
 - **`data-viz-fallback` 必须存在且可见**（无脚本/打印后备），校验器强制。
 - 模型代码放在 `type="text/plain"` 脚本中由运行时编译（与页面脚本同一信任级）；也可在普通 `<script>` 里直接 `kit.island.define(...)`。
 - 当前状态写入 `data-visual-state`，进入学习记录的"仿真孤岛观察"。
-- 使用时机：连续演化 + 需要回放对比的动力学系统；一次性静态演示用普通可视化即可。
+- 使用时机：连续演化、空间结构变化或需要回放/反事实对比的机制；纯静态结构用 Mermaid 即可。
 
 ## 十三、教学表达：可视化与交互优先
 
@@ -375,7 +385,7 @@
 - 可视化必须回答「变什么、不变什么、该看出什么」；不服务判断的动画一律删掉。
 - 仿真必须能暂停、步进、回放；参数必须改变一个可见量；不要自动循环且无法暂停。
 - 先预测再解释：反直觉事实用 `<kit-predict>`，不要先讲答案再问。
-- Mermaid 能表达的流程/状态图不要手写 SVG；数据/几何用 viz kinds，不用手写 Canvas。
+- 静态流程/状态/时序图优先 Mermaid，统计数据/几何优先 `viz.kinds`；交互仿真孤岛（`kit-island`）则在 `.kit-island__stage` 内用状态驱动的动态 SVG/空间图形呈现演化与反事实对比，配 `.kit-island__delta` 单步变化高亮与可读步进间隔（离散步骤建议 `2200–2800` ms）。
 - 每个可视化必须有 `data-viz-fallback`、无脚本/打印可读、`prefers-reduced-motion` 处理、窄屏检查。
 - 可视化放 `.wide`，不要塞进窄卡片；一课最多 1–2 个 `.wide`。
 - 交互要接入 evidence：预测原文、参数探索、仿真观察都会进入学习记录；静态图不会。
@@ -384,6 +394,7 @@
 反模式：
 
 - 只放一张静态图，没有学生动作。
+- 用纯文本表格逐帧换字冒充交互实验台，缺少空间图形主舞台与单步变化高亮，画面一闪而过看不清发生了什么。
 - 滑块拖了但图/数值不变。
 - 动画自动播放、不能暂停，或只是装饰。
 - 可视化没有文字后备/屏幕阅读器说明。

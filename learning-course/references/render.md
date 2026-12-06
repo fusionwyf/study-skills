@@ -85,8 +85,9 @@ Course Kit v2 将所有渲染组件划分为清晰的 6 层（L0–L5）：
 ```
 
 - `kit.island.define(name, spec)` 的 spec 字段：`initialState()`、`tick(state)`（每帧）、`actions`（自定义动作按钮）、`derive(state)`（状态摘要）、`view(state, api)`（HTML 字符串渲染，`api.html` 插值默认转义、`api.raw` 透传、`api.fmt` 数值格式化）、`describe`（动作日志文案）。
-- 播放帧间隔用 `data-island-interval`（毫秒，默认 300）调节；速度下拉 0.5×–4×。
-- HTML 契约与后备要求见 `references/lesson.md` §12。
+- `island.css` 内置 `.kit-island__head` / `.kit-island__stage` / `.kit-island__delta` / `.kit-island__foot` 主题无关容器类，供 `view()` 渲染动态 SVG/空间图形主舞台与单步变化高亮。
+- 播放帧间隔用 `data-island-interval`（毫秒，默认 300；离散分步教学实验台建议 `2200–2800` ms，连续物理仿真 `30–100` ms）；速度下拉 0.5×–4×。
+- HTML 契约、图形主舞台标准与后备要求见 `references/lesson.md` §12。
 
 ## 七、主题引擎（L1）
 
