@@ -80,25 +80,31 @@
     if (promptNode) promptNode.after(body);
     else node.appendChild(body);
 
-    button.addEventListener("click", function () {
-      var raw = String(input.value || "").trim();
-      if (!raw) {
-        meter.hidden = false;
-        note.textContent = "先写下预测，再揭晓。";
-        return;
-      }
-      var dispatch = function (action) {
-        var curStore = lesson.__evidenceStore || store;
-        if (curStore && curStore.dispatch) curStore.dispatch(action);
-      };
-      dispatch({ type: EVIDENCE.RAW_ANSWER, id: id, value: raw });
-      dispatch({ type: EVIDENCE.ATTEMPT, id: id });
-
+    function applyReveal(raw, isRestore) {
       var value = Number(raw);
       var correct = null;
       if (numeric && isFinite(value)) {
         correct = Math.abs(value - expected) <= tolerance;
-        dispatch({ type: EVIDENCE.VERDICT, id: id, value: correct ? "correct" : "incorrect" });
+      }
+
+      if (!isRestore) {
+        var dispatch = function (action) {
+          var curStore = lesson.__evidenceStore || store;
+          if (curStore && curStore.dispatch) curStore.dispatch(action);
+        };
+        dispatch({ type: EVIDENCE.RAW_ANSWER, id: id, value: raw });
+        dispatch({ type: EVIDENCE.ATTEMPT, id: id });
+        if (numeric && isFinite(value)) {
+          dispatch({ type: EVIDENCE.VERDICT, id: id, value: correct ? "correct" : "incorrect" });
+        }
+      } else if (kit.records && kit.records.hydrateQuestionInStore) {
+        kit.records.hydrateQuestionInStore(lesson.__evidenceStore || store, id, {
+          raw: raw,
+          attempts: 1,
+          committed: true,
+          verdict: numeric && isFinite(value) ? (correct ? "correct" : "incorrect") : "",
+          firstTryCorrect: numeric && isFinite(value) ? !!correct : null
+        });
       }
 
       if (numeric && isFinite(value)) {
@@ -134,8 +140,47 @@
 
       input.disabled = true;
       button.disabled = true;
-      node.dataset.predictState = JSON.stringify({ raw: raw, revealed: true, correct: correct });
+      var st = { raw: raw, revealed: true, correct: correct };
+      node.dataset.predictState = JSON.stringify(st);
+      if (!isRestore && kit.records && kit.records.savePredict) {
+        kit.records.savePredict(lesson, id, st, true);
+      }
+    }
+
+    input.addEventListener("input", function () {
+      if (input.disabled) return;
+      if (kit.records && kit.records.savePredict) {
+        kit.records.savePredict(lesson, id, { raw: input.value, revealed: false, correct: null }, false);
+      }
     });
+
+    button.addEventListener("click", function () {
+      var raw = String(input.value || "").trim();
+      if (!raw) {
+        meter.hidden = false;
+        note.textContent = "先写下预测，再揭晓。";
+        return;
+      }
+      applyReveal(raw, false);
+    });
+
+    function restoreSaved(saved) {
+      if (!saved || typeof saved !== "object") return;
+      if (saved.raw != null) input.value = saved.raw;
+      if (saved.revealed && String(saved.raw || "").trim()) {
+        applyReveal(String(saved.raw).trim(), true);
+      }
+    }
+
+    var existing = kit.records && kit.records.getSavedPredict ? kit.records.getSavedPredict(lesson, id) : null;
+    if (existing) restoreSaved(existing);
+    if (kit.records && kit.records.onHydrate) {
+      kit.records.onHydrate(function (hydratedLesson, draft) {
+        if (hydratedLesson === lesson && draft && draft.predicts && draft.predicts[id]) {
+          restoreSaved(draft.predicts[id]);
+        }
+      });
+    }
   }
 
   function init() {

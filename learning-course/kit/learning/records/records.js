@@ -14,7 +14,8 @@
     TURN_RAW: "TURN_RAW",
     TURN_SUBMITTED: "TURN_SUBMITTED",
     INDEPENDENCE: "INDEPENDENCE",
-    OBSERVED_ASSISTANCE: "OBSERVED_ASSISTANCE"
+    OBSERVED_ASSISTANCE: "OBSERVED_ASSISTANCE",
+    HYDRATE_QUESTION: "HYDRATE_QUESTION"
   };
 
   function emptyQuestion() {
@@ -100,6 +101,16 @@
             return withQuestion(state, id, function (s, prefix) {
               return LearnKit.setPath(s, prefix + ".observedAssistance",
                 strongerAssistance(LearnKit.getPath(s, prefix + ".observedAssistance") || null, action.value));
+            });
+          case EVIDENCE.HYDRATE_QUESTION:
+            return withQuestion(state, id, function (s, prefix) {
+              var cur = LearnKit.getPath(s, prefix) || emptyQuestion();
+              var incoming = action.value || {};
+              var merged = Object.assign({}, emptyQuestion(), cur, incoming);
+              if (incoming.turns && typeof incoming.turns === "object") {
+                merged.turns = Object.assign({}, cur.turns || {}, incoming.turns);
+              }
+              return LearnKit.setPath(s, prefix, merged);
             });
           default:
             return state;
@@ -286,9 +297,301 @@
   }
 
   var recordsInitialized = false;
+  var hydrateListeners = [];
 
   var IDB_NAME = "coursekit_records_v1";
   var IDB_STORE = "queue";
+  var DRAFT_PREFIX = "kit_lesson_draft_v1::";
+
+  function emptyDraft() {
+    return {
+      version: 1,
+      updatedAt: "",
+      submittedAt: "",
+      questions: {},
+      predicts: {},
+      reflections: {}
+    };
+  }
+
+  function draftKey(lesson) {
+    if (!lesson || !lesson.dataset) return DRAFT_PREFIX + "unknown";
+    var c = lesson.dataset.courseId || "unknown";
+    var o = lesson.dataset.objective || "unknown";
+    var l = lesson.dataset.lessonId || "unknown";
+    return DRAFT_PREFIX + c + "::" + o + "::" + l;
+  }
+
+  function hasDraftContent(draft) {
+    if (!draft) return false;
+    if (draft.submittedAt) return true;
+    if (Object.keys(draft.questions || {}).length > 0) return true;
+    if (Object.keys(draft.predicts || {}).length > 0) return true;
+    var refs = draft.reflections || {};
+    return Object.keys(refs).some(function (k) { return !!String(refs[k] || "").trim(); });
+  }
+
+  function loadDraft(lesson) {
+    if (!lesson) return emptyDraft();
+    if (lesson.__kitDraft) return lesson.__kitDraft;
+    var parsed = null;
+    try {
+      var raw = localStorage.getItem(draftKey(lesson));
+      if (raw) parsed = JSON.parse(raw);
+    } catch (e) {}
+    var draft = emptyDraft();
+    if (parsed && typeof parsed === "object") {
+      draft.updatedAt = parsed.updatedAt || "";
+      draft.submittedAt = parsed.submittedAt || "";
+      if (parsed.questions && typeof parsed.questions === "object") draft.questions = parsed.questions;
+      if (parsed.predicts && typeof parsed.predicts === "object") draft.predicts = parsed.predicts;
+      if (parsed.reflections && typeof parsed.reflections === "object") draft.reflections = parsed.reflections;
+    }
+    lesson.__kitDraft = draft;
+    return draft;
+  }
+
+  function writeDraftNow(lesson) {
+    if (!lesson) return;
+    var draft = loadDraft(lesson);
+    draft.updatedAt = new Date().toISOString();
+    try {
+      localStorage.setItem(draftKey(lesson), JSON.stringify(draft));
+    } catch (e) {}
+  }
+
+  function saveDraft(lesson, immediate) {
+    if (!lesson) return;
+    if (lesson.__kitDraftTimer) {
+      clearTimeout(lesson.__kitDraftTimer);
+      lesson.__kitDraftTimer = null;
+    }
+    if (immediate) {
+      writeDraftNow(lesson);
+    } else {
+      lesson.__kitDraftTimer = setTimeout(function () {
+        lesson.__kitDraftTimer = null;
+        writeDraftNow(lesson);
+      }, 150);
+    }
+  }
+
+  function clearDraft(lesson) {
+    if (!lesson) return;
+    if (lesson.__kitDraftTimer) {
+      clearTimeout(lesson.__kitDraftTimer);
+      lesson.__kitDraftTimer = null;
+    }
+    lesson.__kitDraft = emptyDraft();
+    try {
+      localStorage.removeItem(draftKey(lesson));
+    } catch (e) {}
+  }
+
+  function getSavedQuestion(lesson, id) {
+    var draft = loadDraft(lesson);
+    return (draft.questions && draft.questions[id]) || null;
+  }
+
+  function saveQuestion(lesson, id, patch, immediate) {
+    if (!lesson || !id) return;
+    var draft = loadDraft(lesson);
+    var prev = draft.questions[id] || {};
+    draft.questions[id] = Object.assign({}, prev, patch);
+    saveDraft(lesson, !!immediate);
+  }
+
+  function getSavedPredict(lesson, id) {
+    var draft = loadDraft(lesson);
+    return (draft.predicts && draft.predicts[id]) || null;
+  }
+
+  function savePredict(lesson, id, data, immediate) {
+    if (!lesson || !id) return;
+    var draft = loadDraft(lesson);
+    var prev = draft.predicts[id] || {};
+    draft.predicts[id] = Object.assign({}, prev, data);
+    saveDraft(lesson, !!immediate);
+  }
+
+  function hydrateQuestionInStore(store, id, saved) {
+    if (!store || !store.dispatch || !id || !saved) return;
+    var payload = {
+      attempts: Number(saved.attempts || 0),
+      hintUsed: !!(saved.hintUsed || (saved.hints && saved.hints > 0)),
+      committed: !!(saved.committed || saved.locked || saved.revealed || saved.attempts > 0 || saved.verdict === "saved"),
+      answerViewed: !!(saved.answerViewed || saved.revealed || saved.verdict === "saved"),
+      viewedBeforeCommit: !!saved.viewedBeforeCommit,
+      observedAssistance: saved.observedAssistance || null,
+      independence: saved.independence || "",
+      rawAnswer: saved.raw != null ? saved.raw : (saved.rawAnswer || ""),
+      verdict: saved.verdict === "saved" ? "" : (saved.verdict || ""),
+      firstTryCorrect: saved.firstTryCorrect !== undefined ? saved.firstTryCorrect : null
+    };
+    if (saved.turns && typeof saved.turns === "object") {
+      payload.turns = saved.turns;
+    }
+    store.dispatch({ type: EVIDENCE.HYDRATE_QUESTION, id: id, value: payload });
+  }
+
+  function onHydrate(fn) {
+    if (typeof fn === "function") hydrateListeners.push(fn);
+  }
+
+  function notifyHydrate(lesson, draft) {
+    hydrateListeners.forEach(function (fn) {
+      try { fn(lesson, draft); } catch (e) {}
+    });
+  }
+
+  function formatShortTime(iso) {
+    if (!iso) return "";
+    try {
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return "";
+      var pad = function (n) { return n < 10 ? "0" + n : String(n); };
+      return pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function restoreReflections(lesson, draft) {
+    if (!lesson || !draft || !draft.reflections) return;
+    lesson.querySelectorAll(".reflection textarea, .reflection input").forEach(function (field) {
+      if (!field.id) return;
+      if (Object.prototype.hasOwnProperty.call(draft.reflections, field.id) && !field.value) {
+        field.value = draft.reflections[field.id];
+      }
+    });
+  }
+
+  function setupReflections(lesson) {
+    if (!lesson) return;
+    var draft = loadDraft(lesson);
+    restoreReflections(lesson, draft);
+    lesson.querySelectorAll(".reflection textarea, .reflection input").forEach(function (field) {
+      if (!field.id || field.dataset.kitPersistBound === "true") return;
+      field.dataset.kitPersistBound = "true";
+      var saveField = function () {
+        var cur = loadDraft(lesson);
+        cur.reflections[field.id] = field.value;
+        saveDraft(lesson, false);
+      };
+      field.addEventListener("input", saveField);
+      field.addEventListener("change", function () {
+        var cur = loadDraft(lesson);
+        cur.reflections[field.id] = field.value;
+        saveDraft(lesson, true);
+      });
+    });
+  }
+
+  function parseInboxMarkdownReflections(lesson, markdown) {
+    var out = {};
+    if (!lesson || !markdown) return out;
+    var idx = markdown.indexOf("## 学习者反馈");
+    if (idx === -1) return out;
+    var sec = markdown.slice(idx);
+    lesson.querySelectorAll(".reflection label").forEach(function (label) {
+      if (!label.htmlFor) return;
+      var heading = "### " + label.textContent.trim();
+      var pos = sec.indexOf(heading);
+      if (pos === -1) return;
+      var after = sec.slice(pos + heading.length).replace(/^\s*\r?\n/, "");
+      var nextH = after.search(/\r?\n###\s/);
+      var val = (nextH === -1 ? after : after.slice(0, nextH)).trim();
+      if (val && val !== "未填写额外反思。") out[label.htmlFor] = val;
+    });
+    return out;
+  }
+
+  function convertInboxEntryToDraft(lesson, entry) {
+    if (!entry) return null;
+    if (entry.draft && typeof entry.draft === "object") {
+      var d = Object.assign(emptyDraft(), entry.draft);
+      if (!d.submittedAt && entry.updated_at) d.submittedAt = entry.updated_at;
+      return d;
+    }
+    var qs = (entry.state && entry.state.questions) || {};
+    if (!Object.keys(qs).length) return null;
+    var draft = emptyDraft();
+    draft.submittedAt = entry.updated_at || "";
+    Object.keys(qs).forEach(function (qid) {
+      var src = qs[qid] || {};
+      var node = lesson.querySelector('[data-question-id="' + qid + '"]');
+      var isPredict = node && (node.tagName === "KIT-PREDICT" || node.hasAttribute("data-predict"));
+      if (isPredict) {
+        draft.predicts[qid] = {
+          raw: src.rawAnswer || "",
+          revealed: !!(src.committed || src.attempts > 0 || src.rawAnswer),
+          correct: src.verdict === "correct" ? true : (src.verdict === "incorrect" ? false : null)
+        };
+        return;
+      }
+      var kind = (node && node.dataset && node.dataset.kind) || "open";
+      var isOpen = kind === "open" || kind === "dialogue";
+      var verdict = src.verdict || (isOpen && src.committed ? "saved" : "");
+      var locked = verdict === "correct" || verdict === "saved" || (verdict === "incorrect" && !!src.answerViewed);
+      draft.questions[qid] = {
+        kind: kind,
+        raw: src.rawAnswer || "",
+        attempts: Number(src.attempts || 0),
+        hints: src.hintUsed ? 1 : 0,
+        hintUsed: !!src.hintUsed,
+        verdict: verdict,
+        firstTryCorrect: src.firstTryCorrect !== undefined ? src.firstTryCorrect : null,
+        observedAssistance: src.observedAssistance || null,
+        revealed: !!(src.answerViewed && verdict === "incorrect"),
+        locked: locked,
+        committed: !!src.committed,
+        answerViewed: !!src.answerViewed,
+        viewedBeforeCommit: !!src.viewedBeforeCommit,
+        turns: src.turns || {}
+      };
+    });
+    draft.reflections = parseInboxMarkdownReflections(lesson, entry.markdown || "");
+    return draft;
+  }
+
+  /* 当本地 localStorage 为空且运行在 kit serve 下时，自动从 /api/inbox 恢复此前提交过的记录 */
+  function tryRestoreFromInbox(lesson) {
+    if (typeof window === "undefined" || !lesson) return;
+    if (hasDraftContent(loadDraft(lesson))) return;
+    var isHttp = window.location.protocol === "http:" || window.location.protocol === "https:";
+    if (!isHttp || typeof fetch === "undefined") return;
+    var headers = {};
+    var tok = getServeToken();
+    if (tok) headers["X-Kit-Token"] = tok;
+    fetch("/api/inbox", { headers: headers })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || !Array.isArray(data.items)) return;
+        var cId = lesson.dataset.courseId || "";
+        var lId = lesson.dataset.lessonId || "";
+        var oId = lesson.dataset.objective || "";
+        var matches = data.items.filter(function (it) {
+          return it && it.course_id === cId && String(it.lesson) === String(lId) &&
+            (!oId || !it.objective_id || it.objective_id === oId);
+        });
+        if (!matches.length) return;
+        matches.sort(function (a, b) {
+          return String(b.updated_at || "").localeCompare(String(a.updated_at || ""));
+        });
+        var restored = convertInboxEntryToDraft(lesson, matches[0]);
+        if (!restored || !hasDraftContent(restored)) return;
+        lesson.__kitDraft = restored;
+        writeDraftNow(lesson);
+        restoreReflections(lesson, restored);
+        notifyHydrate(lesson, restored);
+        var status = lesson.querySelector("[data-submit-feedback-status]");
+        if (status && !status.textContent) {
+          var t = formatShortTime(restored.submittedAt);
+          status.textContent = t ? "✓ 已从本地记录恢复上次作答（" + t + "）" : "✓ 已从本地记录恢复上次作答";
+        }
+      })
+      .catch(function () {});
+  }
 
   function getDeviceId() {
     try {
@@ -370,6 +673,7 @@
       updated_at: new Date().toISOString(),
       has_content: rec.hasContent,
       state: state || {},
+      draft: loadDraft(lesson),
       markdown: rec.text
     };
   }
@@ -439,6 +743,31 @@
       if (button.dataset.kitBound === "true") return;
       button.dataset.kitBound = "true";
 
+      var statusInit = lesson.querySelector("[data-submit-feedback-status]");
+      var initDraft = loadDraft(lesson);
+      if (statusInit && !statusInit.textContent && hasDraftContent(initDraft)) {
+        var ts = formatShortTime(initDraft.submittedAt);
+        statusInit.textContent = ts
+          ? "✓ 已自动恢复本课作答（上次提交：" + ts + "）"
+          : "● 已自动恢复上次未提交的本地作答";
+      }
+
+      if (button.parentNode && !button.parentNode.querySelector(".kit-reset-draft-btn")) {
+        var resetBtn = document.createElement("button");
+        resetBtn.type = "button";
+        resetBtn.className = "kit-reset-draft-btn";
+        resetBtn.textContent = "清空本课作答";
+        resetBtn.title = "清除本课在浏览器中持久保存的作答与反馈并重置页面";
+        resetBtn.addEventListener("click", function () {
+          if (typeof window !== "undefined" && !window.confirm("确定清空本课已保存的作答记录并重新开始吗？")) {
+            return;
+          }
+          clearDraft(lesson);
+          if (typeof window !== "undefined" && window.location) window.location.reload();
+        });
+        button.insertAdjacentElement("afterend", resetBtn);
+      }
+
       button.addEventListener("click", function () {
         var status = lesson.querySelector("[data-submit-feedback-status]");
         var setStatus = function (text) { if (status) status.textContent = text; };
@@ -447,6 +776,10 @@
           setStatus("请先完成练习或填写反馈");
           return;
         }
+
+        var draftNow = loadDraft(lesson);
+        draftNow.submittedAt = new Date().toISOString();
+        writeDraftNow(lesson);
 
         var payload = buildPayload(lesson, store.getState());
         var submitted = false;
@@ -504,8 +837,11 @@
     }
 
     getServeToken();
+    loadDraft(lesson);
+    setupReflections(lesson);
     flushQueue();
     setupSubmitButton(lesson, store);
+    tryRestoreFromInbox(lesson);
 
     initPrintState();
     if (kit.ready && kit.ready.markReady) kit.ready.markReady("learning.records");
@@ -516,7 +852,16 @@
     evidenceModel: evidenceModel,
     buildLearningRecord: buildLearningRecord,
     initPrintState: initPrintState,
-    init: initRecords
+    init: initRecords,
+    loadDraft: loadDraft,
+    saveDraft: saveDraft,
+    clearDraft: clearDraft,
+    getSavedQuestion: getSavedQuestion,
+    saveQuestion: saveQuestion,
+    getSavedPredict: getSavedPredict,
+    savePredict: savePredict,
+    hydrateQuestionInStore: hydrateQuestionInStore,
+    onHydrate: onHydrate
   };
 
   if (kit.registerModule) {

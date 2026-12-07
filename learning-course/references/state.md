@@ -206,6 +206,7 @@ supported_objectives:
 - **serve 运行时**：点击后服务把设备快照写入 `records/inbox/`，实时合成/更新 `records/<NNNN>-feedback.md`（`assessment_status: pending`）与 `course.yaml` 的 `last_feedback`。已定稿的 record 不会被新提交覆盖（原始快照保留在 `records/inbox/`）。
 - **剪贴板兜底**：未启动服务时复制结构化 Markdown，学习者粘贴给 Agent 后运行 `scripts/update_progress.py <course-dir> --lesson <N> --feedback-file <file>`。
 - **离线补传**：无法提交时 payload 暂存浏览器 IndexedDB，下次通过 http(s) 打开任一课件页自动补传；也可手动导出 JSON 放入 `records/inbox/` 后运行 `kit.py ingest <course-dir>` 或 `update_progress.py --from-inbox`。
+- **页内作答自动持久化**：`learning.records` / `question` / `predict` 按 `course_id::objective_id::lesson_id` 自动将草稿、已提交判定、提示、预测揭晓与反思文本框实时写入 `localStorage`（并在 `localStorage` 为空且运行 `kit serve` 时回退读取 `/api/inbox`），关闭/刷新页面自动完整恢复；页底「清空本课作答」按钮支持单课重置。
 
 ## 七、Phase 转换
 

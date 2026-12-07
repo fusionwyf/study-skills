@@ -138,6 +138,7 @@
         inp.addEventListener("change", function () {
           var checkedItems = inputs.filter(function (x) { return x.input.checked; });
           ctx.q.raw = checkedItems.map(function (x) { return x.text; }).join("；");
+          if (ctx.persist) ctx.persist(false);
         });
       });
       optsSrc.remove();
@@ -213,6 +214,7 @@
         inp.addEventListener("change", function () {
           var checkedItems = inputs.filter(function (x) { return x.input.checked; });
           ctx.q.raw = checkedItems.map(function (x) { return x.text; }).join("；");
+          if (ctx.persist) ctx.persist(false);
         });
       });
       optsSrc.remove();
@@ -904,7 +906,7 @@
       mountMathControls(ctx, field, inp2, [], false);
       ctx.body.appendChild(field);
       ctx.controls.input = inp2;
-      inp2.addEventListener("input", function () { ctx.q.raw = inp2.value; });
+      inp2.addEventListener("input", function () { ctx.q.raw = inp2.value; if (ctx.persist) ctx.persist(false); });
       inp2.addEventListener("keydown", function (e) { if (e.key === "Enter") ctx.bCheck.click(); });
     },
     getRawAnswer: function (ctx) {
@@ -983,7 +985,7 @@
 
       ctx.body.appendChild(field);
       ctx.controls.input = inp2;
-      inp2.addEventListener("input", function () { ctx.q.raw = inp2.value; });
+      inp2.addEventListener("input", function () { ctx.q.raw = inp2.value; if (ctx.persist) ctx.persist(false); });
       inp2.addEventListener("keydown", function (e) { if (e.key === "Enter") ctx.bCheck.click(); });
     },
     getRawAnswer: function (ctx) {
@@ -1052,12 +1054,14 @@
       ta.addEventListener("input", function () {
         cnt.textContent = ta.value.length + " 字";
         ctx.q.raw = ta.value;
+        if (ctx.persist) ctx.persist(false);
       });
       field3.appendChild(lab3);
       field3.appendChild(ta);
       field3.appendChild(cnt);
       ctx.body.appendChild(field3);
       ctx.controls.input = ta;
+      ctx.controls.countEl = cnt;
       if (ctx.keySrc) ctx.keySrc.remove();
     },
     getRawAnswer: function (ctx) {
@@ -1073,6 +1077,8 @@
       }
       ctx.q.raw = rawText;
       ctx.q.attempts = 1;
+      ctx.q.committed = true;
+      ctx.q.answerViewed = true;
       // 先 dispatch RAW_ANSWER 再 KEY_VIEWED：store 同步 reduce，顺序决定这次查看是自查还是辅助。
       ctx.dispatch({ type: EVIDENCE.RAW_ANSWER, id: ctx.id, value: rawText });
       ctx.dispatch({ type: EVIDENCE.KEY_VIEWED, id: ctx.id });
@@ -1080,6 +1086,7 @@
       renderMath(ctx.key);
       ctx.lock();
       ctx.setState("saved", "info", "回答已保存并锁定，请对照要点自查差距。");
+      if (ctx.persist) ctx.persist(true);
     },
     lock: function (ctx) {
       if (ctx.controls.input) ctx.controls.input.readOnly = true;
@@ -1107,6 +1114,7 @@
           p.setAttribute("data-dialogue-prompt", "");
           var ta2 = el("textarea", "q-textarea");
           ta2.id = ctx.id + "-t" + i;
+          ta2.addEventListener("input", function () { if (ctx.persist) ctx.persist(false); });
           t.appendChild(p);
           t.appendChild(ta2);
           wrap.appendChild(t);
@@ -1153,6 +1161,7 @@
         ctx.setState("saved", "info", "各轮回答已保留，点击“复制并提交学习记录”交给老师评估。");
       }
       ctx.meta.textContent = "已完成 " + ctx.q.attempts + "/" + ctx.controls.turns.length + " 轮" + (ctx.q.hints ? " · 提示 " + ctx.q.hints : "");
+      if (ctx.persist) ctx.persist(true);
     },
     lock: function (ctx) {
       if (ctx.controls.turns) {
@@ -1170,6 +1179,9 @@
     var kind = rootEl.dataset.kind || "choice";
     var id = rootEl.dataset.questionId || ("q" + (index + 1));
     var maxAttempts = Number(rootEl.dataset.maxAttempts || 2);
+    var lesson = rootEl.closest(".lesson") || document.querySelector(".lesson") || document.body;
+    var isRestoring = false;
+
     var q = {
       root: rootEl,
       id: id,
@@ -1177,8 +1189,13 @@
       attempts: 0,
       hints: 0,
       verdict: "",
+      firstTryCorrect: null,
       observedAssistance: null,
       revealed: false,
+      locked: false,
+      committed: false,
+      answerViewed: false,
+      viewedBeforeCommit: false,
       raw: null
     };
     questionsList.push(q);
@@ -1282,6 +1299,7 @@
     }
 
     function lock() {
+      q.locked = true;
       rootEl.dataset.locked = "";
       actions.querySelectorAll("button").forEach(function (b) {
         if (b !== bReveal) b.disabled = true;
@@ -1290,6 +1308,173 @@
         adapter.lock(ctx);
       }
       bReveal.hidden = true;
+    }
+
+    function snapshotQuestion() {
+      var snap = {
+        kind: kind,
+        raw: adapter && adapter.getRawAnswer ? adapter.getRawAnswer(ctx) : (q.raw || ""),
+        attempts: q.attempts,
+        hints: q.hints,
+        hintUsed: q.hints > 0,
+        verdict: q.verdict,
+        firstTryCorrect: q.firstTryCorrect,
+        observedAssistance: q.observedAssistance,
+        revealed: q.revealed,
+        locked: q.locked,
+        committed: q.committed,
+        answerViewed: q.answerViewed,
+        viewedBeforeCommit: q.viewedBeforeCommit
+      };
+      if (controls.inputs && (kind === "choice" || kind === "multi")) {
+        var indices = [];
+        controls.inputs.forEach(function (x, idx) { if (x.input.checked) indices.push(idx); });
+        snap.checkedIndices = indices;
+      }
+      if (controls.turns && kind === "dialogue") {
+        var turnsSnap = {};
+        controls.turns.forEach(function (t, idx) {
+          turnsSnap[String(idx + 1)] = {
+            raw: t.ta.value,
+            submitted: t.node.hasAttribute("data-done")
+          };
+        });
+        snap.turns = turnsSnap;
+        snap.curTurn = controls.cur || 0;
+      }
+      return snap;
+    }
+
+    function persist(immediate) {
+      if (isRestoring) return;
+      if (kit.records && kit.records.saveQuestion) {
+        kit.records.saveQuestion(lesson, id, snapshotQuestion(), immediate);
+      }
+    }
+
+    function restoreFromSaved(saved) {
+      if (!saved || typeof saved !== "object") return;
+      isRestoring = true;
+      try {
+        q.attempts = Number(saved.attempts || 0);
+        q.verdict = saved.verdict || "";
+        q.firstTryCorrect = saved.firstTryCorrect !== undefined ? saved.firstTryCorrect : null;
+        q.observedAssistance = saved.observedAssistance || null;
+        q.revealed = !!saved.revealed;
+        q.locked = !!saved.locked;
+        q.committed = !!(saved.committed || saved.locked || saved.attempts > 0 || saved.verdict === "saved");
+        q.answerViewed = !!(saved.answerViewed || saved.revealed || saved.verdict === "saved");
+        q.viewedBeforeCommit = !!saved.viewedBeforeCommit;
+        q.raw = saved.raw != null ? saved.raw : (saved.rawAnswer || "");
+
+        /* 恢复选项或输入值 */
+        if (controls.inputs && (kind === "choice" || kind === "multi")) {
+          var indices = Array.isArray(saved.checkedIndices) ? saved.checkedIndices : null;
+          if (indices) {
+            controls.inputs.forEach(function (x, idx) {
+              x.input.checked = indices.indexOf(idx) !== -1;
+            });
+          } else if (q.raw) {
+            var parts = String(q.raw).split("；").map(function (s) { return s.trim(); });
+            controls.inputs.forEach(function (x) {
+              var t = x.text.trim();
+              x.input.checked = parts.indexOf(t) !== -1;
+            });
+          }
+        } else if (controls.input) {
+          controls.input.value = q.raw || "";
+          if (controls.countEl) controls.countEl.textContent = controls.input.value.length + " 字";
+          if (kind === "numeric" || kind === "fill") {
+            controls.input.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+        } else if (controls.turns && kind === "dialogue" && saved.turns) {
+          var nextCur = 0;
+          controls.turns.forEach(function (t, idx) {
+            var td = saved.turns[String(idx + 1)];
+            if (td) {
+              t.ta.value = td.raw || "";
+              t.node.hidden = false;
+              if (td.submitted) {
+                t.ta.readOnly = true;
+                t.node.dataset.done = "";
+                nextCur = idx + 1;
+              }
+            }
+          });
+          if (nextCur < controls.turns.length) {
+            controls.cur = nextCur;
+            controls.turns[nextCur].node.hidden = false;
+            if (nextCur + 1 === controls.turns.length) bCheck.textContent = "保存最后一轮";
+          } else if (controls.turns.length > 0) {
+            controls.cur = controls.turns.length - 1;
+            bCheck.disabled = true;
+            q.locked = true;
+          }
+        }
+
+        /* 恢复已展开的提示 */
+        var targetHints = Math.min(Number(saved.hints || (saved.hintUsed ? 1 : 0)), hintNodes.length);
+        hintBox.innerHTML = "";
+        q.hints = 0;
+        for (var hi = 0; hi < targetHints; hi++) {
+          var hn = hintNodes[hi];
+          var hp = el("p", "q-hint");
+          hp.innerHTML = "<b>提示 " + (hi + 1) + "</b>" + hn.innerHTML;
+          hintBox.appendChild(hp);
+          renderMath(hp);
+          q.hints++;
+        }
+        if (hintNodes.length) {
+          if (q.hints >= hintNodes.length) {
+            bHint.disabled = true;
+            bHint.textContent = "提示已用完";
+          } else if (q.hints > 0) {
+            bHint.textContent = "再来一个提示 (" + q.hints + "/" + hintNodes.length + ")";
+          }
+        }
+
+        /* 同步恢复 evidenceStore 以便重新导出完整记录 */
+        if (kit.records && kit.records.hydrateQuestionInStore) {
+          kit.records.hydrateQuestionInStore(store, id, saved);
+        }
+
+        /* 恢复判定、解析、对照要点与锁定状态 */
+        if (q.verdict === "correct") {
+          controls.lastJudge = true;
+          if (adapter && adapter.reveal) adapter.reveal(ctx, true);
+          explain.hidden = false;
+          renderMath(explain);
+          lock();
+          setState("correct", "correct", "已恢复上次作答：回答正确。");
+        } else if (q.verdict === "saved") {
+          if (kind === "open") {
+            key.hidden = false;
+            renderMath(key);
+          }
+          lock();
+          setState("saved", "info", "已恢复上次保存的回答（已锁定）。");
+        } else if (q.verdict === "incorrect") {
+          if (q.revealed) {
+            if (adapter && adapter.reveal) adapter.reveal(ctx, true);
+            explain.hidden = false;
+            renderMath(explain);
+            lock();
+            setState("incorrect", "incorrect", "已恢复上次作答（已查看答案与解析）。");
+          } else {
+            if (adapter && adapter.reveal) adapter.reveal(ctx, false);
+            var left = maxAttempts - q.attempts;
+            if (left <= 0) bReveal.hidden = false;
+            bCheck.textContent = "再检查一次";
+            setState("incorrect", "incorrect", left > 0
+              ? "已恢复上次作答：还不对，还可以再试 " + left + " 次。"
+              : "已恢复上次作答：可以继续尝试，或查看答案与解析。");
+          }
+        } else if (q.hints > 0 || (q.raw && String(q.raw).trim())) {
+          setState("idle", "info", "已恢复上次未提交的草稿。");
+        }
+      } finally {
+        isRestoring = false;
+      }
     }
 
     var ctx = {
@@ -1313,6 +1498,7 @@
       setState: setState,
       setAssistance: setAssistance,
       lock: lock,
+      persist: persist,
       controls: controls
     };
 
@@ -1354,6 +1540,7 @@
         bHint.textContent = "再来一个提示 (" + q.hints + "/" + hintNodes.length + ")";
       }
       setState(q.verdict || "idle", feedback.dataset.tone, feedback.textContent);
+      persist(true);
     });
 
     bCheck.addEventListener("click", function () {
@@ -1366,6 +1553,8 @@
       var ok = adapter.judge(ctx);
       if (ok === null) return;
       q.attempts++;
+      q.committed = true;
+      if (q.firstTryCorrect === null) q.firstTryCorrect = !!ok;
 
       var rawAns = adapter.getRawAnswer ? adapter.getRawAnswer(ctx) : q.raw;
       q.raw = rawAns;
@@ -1388,6 +1577,7 @@
           "还不对，再检查题干条件。还可以再试 " + left + " 次。" :
           "还不对。可以继续尝试，或查看答案与解析。");
       }
+      persist(true);
     });
 
     bReveal.addEventListener("click", function () {
@@ -1395,13 +1585,28 @@
       explain.hidden = false;
       renderMath(explain);
       lock();
+      q.answerViewed = true;
+      if (!q.committed) q.viewedBeforeCommit = true;
+      q.revealed = true;
       dispatch({ type: EVIDENCE.KEY_VIEWED, id: id });
       setState("incorrect", "incorrect", "已显示答案。回头想想：当时哪一步判断偏了？");
-      q.revealed = true;
+      persist(true);
     });
 
     setState("idle", "", "");
     meta.textContent = "";
+
+    var existing = kit.records && kit.records.getSavedQuestion ? kit.records.getSavedQuestion(lesson, id) : null;
+    if (existing) {
+      restoreFromSaved(existing);
+    }
+    if (kit.records && kit.records.onHydrate) {
+      kit.records.onHydrate(function (hydratedLesson, draft) {
+        if (hydratedLesson === lesson && draft && draft.questions && draft.questions[id]) {
+          restoreFromSaved(draft.questions[id]);
+        }
+      });
+    }
   }
 
   /* ---- Main Init ---- */

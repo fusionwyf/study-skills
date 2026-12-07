@@ -29,4 +29,23 @@
     color: var(--c-text-2);
     margin-left: 0.5rem;
   }
+
+  .kit-reset-draft-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.45rem 0.9rem;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--c-text-2);
+    border: 1px solid var(--c-border);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: border-color 0.12s, color 0.12s;
+  }
+
+  .kit-reset-draft-btn:hover {
+    border-color: var(--c-warn);
+    color: var(--c-warn);
+  }
 }
